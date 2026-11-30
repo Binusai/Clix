@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { availableShots, defaultShot } from './platformAccessor';
 
 export type AppMode = 'solo' | 'assisted';
 export type ShotType = 'full' | 'selfie';
@@ -19,15 +20,22 @@ export interface Scorecard {
   composition: number;
 }
 
+const initialAvailableShots = availableShots();
+const initialShot: ShotType = initialAvailableShots.includes(defaultShot())
+  ? defaultShot()
+  : initialAvailableShots[0];
+
 interface AppState {
   mode: AppMode;
   shot: ShotType;
+  availableShots: ShotType[];
   autoFireEnabled: boolean;
   lastModeChangeAt: number;
   lastManualModeChangeAt: number;
   lastShotChangeAt: number;
   lastManualShotChangeAt: number;
   isCapturing: boolean;
+  showBacklitHint: boolean;
   lastScore: Scorecard | null;
   burstReason: string | null;
   commentary: string | null;
@@ -38,6 +46,7 @@ interface AppState {
   setShot: (shot: ShotType, isManual?: boolean) => void;
   setAutoFireEnabled: (autoFireEnabled: boolean) => void;
   setIsCapturing: (isCapturing: boolean) => void;
+  setShowBacklitHint: (showBacklitHint: boolean) => void;
   setPerPersonStatus: (perPersonStatus: PersonStatus[]) => void;
   setLastScore: (lastScore: Scorecard | null) => void;
   setCaptureScorecard: (
@@ -52,13 +61,15 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => ({
   mode: 'solo',
-  shot: 'selfie',
+  shot: initialShot,
+  availableShots: initialAvailableShots,
   autoFireEnabled: true,
   lastModeChangeAt: 0,
   lastManualModeChangeAt: 0,
   lastShotChangeAt: 0,
   lastManualShotChangeAt: 0,
   isCapturing: false,
+  showBacklitHint: false,
   lastScore: null,
   burstReason: null,
   commentary: null,
@@ -78,6 +89,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
   setShot: (shot, isManual = false) => {
+    const allowed = get().availableShots;
+    if (!allowed.includes(shot)) return;
     const now = performance.now();
     const prevShot = get().shot;
     set({
@@ -88,6 +101,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   setAutoFireEnabled: (autoFireEnabled) => set({ autoFireEnabled }),
   setIsCapturing: (isCapturing) => set({ isCapturing }),
+  setShowBacklitHint: (showBacklitHint) => set({ showBacklitHint }),
   setPerPersonStatus: (perPersonStatus) => set({ perPersonStatus }),
   setLastScore: (lastScore) => set({ lastScore }),
   setCaptureScorecard: (lastScore, burstReason, commentary) =>
@@ -97,6 +111,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearAll: () =>
     set({
       isCapturing: false,
+      showBacklitHint: false,
       lastScore: null,
       burstReason: null,
       commentary: null,

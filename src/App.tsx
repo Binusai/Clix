@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BacklitHint } from './components/BacklitHint';
 import { CameraFeed } from './components/CameraFeed';
 import { CaptureOverlay } from './components/CaptureOverlay';
 import { CaptureScorecard } from './components/CaptureScorecard';
@@ -27,6 +28,7 @@ export default function App() {
     eyesOpenRef,
     triggerCapture,
     isReady,
+    isSwitching,
     progress,
     error,
   } = useCameraPipeline();
@@ -81,8 +83,14 @@ export default function App() {
         <Loader progress={progress} />
       ) : (
         <>
-          <CameraFeed videoRef={videoRef} canvasRef={canvasRef} error={error} />
+          <CameraFeed
+            videoRef={videoRef}
+            canvasRef={canvasRef}
+            error={error}
+            isSwitching={isSwitching}
+          />
           <TrustBadge onOpen={() => setPrivacyOpen(true)} />
+          <BacklitHint />
           <CaptureScorecard />
           <PerPersonPills />
           <ControlBar />

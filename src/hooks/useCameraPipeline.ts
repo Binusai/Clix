@@ -13,7 +13,7 @@ import {
   type SmoothedPose,
 } from '../lib/poseLandmarker';
 import { pickTemplate, type AnchorType, type PoseTemplate } from '../lib/poseTemplates';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore, type ShotType } from '../store/useAppStore';
 import { useDetectionLoop } from './useDetectionLoop';
 import { useRenderLoop } from './useRenderLoop';
 import { useStoreSync } from './useStoreSync';
@@ -24,6 +24,8 @@ export function useCameraPipeline() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const currentFacingRef = useRef<'user' | 'environment' | null>(null);
+  const videoDimsRef = useRef({ width: 0, height: 0 });
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
   const poseLandmarksRef = useRef<SmoothedPose[]>([]);
@@ -36,14 +38,124 @@ export function useCameraPipeline() {
   const perPersonScoresRef = useRef<number[]>([]);
   const perPersonWorstJointsRef = useRef<number[][]>([]);
   const ringProgressRef = useRef(0);
+  const backlitUntilRef = useRef(0);
   const renderFpsRef = useRef(0);
   const detectionFpsRef = useRef(0);
   const captureControllerRef = useRef<CaptureController | null>(null);
 
   const shot = useAppStore((s) => s.shot);
   const [isReady, setIsReady] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  const stopStream = useCallback(() => {
+    setCameraStreamsActive(0);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      console.log('Camera stopped');
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    currentFacingRef.current = null;
+  }, []);
+
+  const acquireCameraStream = useCallback(
+    async (facingMode: 'user' | 'environment'): Promise<MediaStream> => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('getUserMedia unsupported');
+      }
+      return navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode,
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      });
+    },
+    [],
+  );
+
+  const attachStream = useCallback(async (stream: MediaStream, facingMode: 'user' | 'environment') => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+
+    streamRef.current = stream;
+    currentFacingRef.current = facingMode;
+    video.srcObject = stream;
+
+    await new Promise<void>((resolve) => {
+      if (video.readyState >= 1 && video.videoWidth > 0) {
+        resolve();
+        return;
+      }
+      const onMeta = () => {
+        video.removeEventListener('loadedmetadata', onMeta);
+        resolve();
+      };
+      video.addEventListener('loadedmetadata', onMeta);
+    });
+
+    await video.play();
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    videoDimsRef.current = { width: vw, height: vh };
+    if (canvas && vw > 0 && vh > 0) {
+      canvas.width = vw;
+      canvas.height = vh;
+    }
+    setCameraStreamsActive(1);
+    console.log('Camera started');
+  }, []);
+
+  const switchStream = useCallback(
+    async (targetShot: ShotType) => {
+      const targetFacing: 'user' | 'environment' =
+        targetShot === 'full' ? 'environment' : 'user';
+      if (currentFacingRef.current === targetFacing && streamRef.current) {
+        return;
+      }
+
+      const hadStream = streamRef.current !== null;
+      if (hadStream) {
+        setIsSwitching(true);
+      }
+
+      stopStream();
+
+      try {
+        let stream: MediaStream;
+        let resolvedFacing: 'user' | 'environment' = targetFacing;
+        try {
+          stream = await acquireCameraStream(targetFacing);
+        } catch {
+          if (targetFacing === 'environment') {
+            console.log('Back camera unavailable — using front');
+            resolvedFacing = 'user';
+            stream = await acquireCameraStream('user');
+            useAppStore.getState().setShot('selfie', false);
+          } else {
+            throw new Error('Front camera unavailable');
+          }
+        }
+        await attachStream(stream, resolvedFacing);
+      } catch {
+        setError('Camera unavailable — check permissions.');
+      } finally {
+        if (hadStream) {
+          window.setTimeout(() => setIsSwitching(false), 150);
+        }
+      }
+    },
+    [acquireCameraStream, attachStream, stopStream],
+  );
 
   // Load and warm up PoseLandmarker + FaceLandmarker before starting the camera.
   useEffect(() => {
@@ -119,89 +231,24 @@ export function useCameraPipeline() {
     };
   }, []);
 
-  // Start camera only after model warm-up completes.
+  // Acquire initial camera stream on ready, and switch facingMode on shot change (debounced 100ms).
   useEffect(() => {
     if (!isReady || error) return;
 
-    let active = true;
+    const timer = window.setTimeout(() => {
+      void switchStream(shot);
+    }, streamRef.current ? 100 : 0);
 
-    async function startCamera() {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('getUserMedia unsupported');
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: 1280, height: 720 },
-          audio: false,
-        });
+    return () => window.clearTimeout(timer);
+  }, [isReady, error, shot, switchStream]);
 
-        if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-
-        streamRef.current = stream;
-        setCameraStreamsActive(1);
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-        console.log('Camera started');
-      } catch {
-        if (active) {
-          setCameraStreamsActive(0);
-          setError('Camera unavailable — check permissions.');
-        }
-      }
-    }
-
-    void startCamera();
-
+  // Stop stream on unmount.
+  useEffect(() => {
     return () => {
-      active = false;
-      setCameraStreamsActive(0);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-        console.log('Camera stopped');
-      }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
+      stopStream();
       console.log('Pipeline stopped');
     };
-  }, [isReady, error]);
-
-  // Keep canvas drawing buffer matched to displayed video element * devicePixelRatio.
-  useEffect(() => {
-    if (!isReady || error) return;
-
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return;
-
-    const syncCanvasSize = () => {
-      const rect = video.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      const targetWidth = Math.round(rect.width * dpr);
-      const targetHeight = Math.round(rect.height * dpr);
-      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-      }
-    };
-
-    syncCanvasSize();
-    const observer = new ResizeObserver(syncCanvasSize);
-    observer.observe(video);
-    video.addEventListener('loadedmetadata', syncCanvasSize);
-    window.addEventListener('resize', syncCanvasSize);
-
-    return () => {
-      observer.disconnect();
-      video.removeEventListener('loadedmetadata', syncCanvasSize);
-      window.removeEventListener('resize', syncCanvasSize);
-    };
-  }, [isReady, error]);
+  }, [stopStream]);
 
   const loopsActive = isReady && !error;
 
@@ -272,13 +319,15 @@ export function useCameraPipeline() {
 
   useRenderLoop({
     active: loopsActive,
-    videoRef,
     canvasRef,
+    videoDimsRef,
     poseLandmarksRef,
+    faceBboxesRef,
     activeTemplateRef,
     perPersonScoresRef,
     perPersonWorstJointsRef,
     ringProgressRef,
+    backlitUntilRef,
     renderFpsRef,
   });
 
@@ -290,6 +339,7 @@ export function useCameraPipeline() {
     perPersonWorstJointsRef,
     activeTemplateRef,
     ringProgressRef,
+    backlitUntilRef,
     eyesOpenRef,
     faceBboxesRef,
     maxSmileRef,
@@ -307,6 +357,7 @@ export function useCameraPipeline() {
     eyesOpenRef,
     triggerCapture: handleManualCapture,
     isReady,
+    isSwitching,
     progress,
     error,
   };

@@ -27,7 +27,8 @@ export type CueId =
   | 'hand_face'
   | 'smile'
   | 'look_cam'
-  | 'turn_shoulder';
+  | 'turn_shoulder'
+  | 'backlit';
 
 const CUE_TEXT: Record<CueId, string> = {
   detect1: 'One person detected.',
@@ -57,6 +58,7 @@ const CUE_TEXT: Record<CueId, string> = {
   smile: 'Smile.',
   look_cam: 'Look at the camera.',
   turn_shoulder: 'Turn your shoulder slightly.',
+  backlit: 'The light is behind you — turn toward the light.',
 };
 
 const PER_CUE_COOLDOWN_MS = 3000;

@@ -165,7 +165,7 @@ export const POSES: PoseTemplate[] = [
   },
 ];
 
-// Selfie templates use ONLY landmarks 0, 7, 8, 11, 12, 13, 14, 15, 16.
+// Selfie templates reduced to 3 clean poses: ts1 (hand on cheek), ts2 (peace by temple), ts5 (two heads together).
 export const POSES_SELFIE: PoseTemplate[] = [
   {
     id: 'ts1',
@@ -189,26 +189,6 @@ export const POSES_SELFIE: PoseTemplate[] = [
   },
   {
     id: 'ts2',
-    label: 'Chin on hand',
-    anchor: 'none',
-    people: 1,
-    vibe: 'aesthetic',
-    skeletons: [
-      makeSkeleton({
-        0: { x: 0.50, y: 0.37 },
-        7: { x: 0.42, y: 0.37 },
-        8: { x: 0.58, y: 0.37 },
-        11: { x: 0.36, y: 0.64 },
-        12: { x: 0.64, y: 0.64 },
-        13: { x: 0.33, y: 0.88 },
-        14: { x: 0.66, y: 0.72 },
-        15: { x: 0.38, y: 0.96 },
-        16: { x: 0.52, y: 0.45 },
-      }),
-    ],
-  },
-  {
-    id: 'ts3',
     label: 'Peace by temple',
     anchor: 'none',
     people: 1,
@@ -224,26 +204,6 @@ export const POSES_SELFIE: PoseTemplate[] = [
         14: { x: 0.70, y: 0.62 },
         15: { x: 0.35, y: 0.96 },
         16: { x: 0.64, y: 0.34 },
-      }),
-    ],
-  },
-  {
-    id: 'ts4',
-    label: 'Hand in hair',
-    anchor: 'none',
-    people: 1,
-    vibe: 'aesthetic',
-    skeletons: [
-      makeSkeleton({
-        0: { x: 0.50, y: 0.34 },
-        7: { x: 0.42, y: 0.38 },
-        8: { x: 0.58, y: 0.38 },
-        11: { x: 0.36, y: 0.65 },
-        12: { x: 0.64, y: 0.65 },
-        13: { x: 0.32, y: 0.88 },
-        14: { x: 0.71, y: 0.46 },
-        15: { x: 0.36, y: 0.96 },
-        16: { x: 0.60, y: 0.22 },
       }),
     ],
   },
@@ -275,26 +235,6 @@ export const POSES_SELFIE: PoseTemplate[] = [
         14: { x: 0.78, y: 0.88 },
         15: { x: 0.50, y: 0.96 },
         16: { x: 0.74, y: 0.96 },
-      }),
-    ],
-  },
-  {
-    id: 'ts6',
-    label: 'Over-shoulder glance',
-    anchor: 'none',
-    people: 1,
-    vibe: 'pro',
-    skeletons: [
-      makeSkeleton({
-        0: { x: 0.56, y: 0.37 },
-        7: { x: 0.47, y: 0.37 },
-        8: { x: 0.53, y: 0.38 },
-        11: { x: 0.38, y: 0.64 },
-        12: { x: 0.62, y: 0.62 },
-        13: { x: 0.34, y: 0.86 },
-        14: { x: 0.66, y: 0.84 },
-        15: { x: 0.36, y: 0.95 },
-        16: { x: 0.64, y: 0.95 },
       }),
     ],
   },

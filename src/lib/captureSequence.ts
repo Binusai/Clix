@@ -136,8 +136,13 @@ function applyPerFaceTonalCorrection(
     const fLum = computeRegionLuminance(data, w, h, x0, y0, x1, y1);
     faceLumSum += fLum;
 
-    if (fLum < 0.4 * frameLum) {
+    if (fLum < 0.6 * frameLum) {
       modified = true;
+      const gammaLift = clamp(
+        1.0 - (frameLum / Math.max(1, fLum)) * 0.15,
+        0.75,
+        0.95,
+      );
       for (let y = y0; y < y1; y++) {
         const wy = Math.min(1, (y - y0) / feather, (y1 - 1 - y) / feather);
         for (let x = x0; x < x1; x++) {
@@ -146,7 +151,7 @@ function applyPerFaceTonalCorrection(
           const idx = (y * w + x) * 4;
           for (let ch = 0; ch < 3; ch++) {
             const orig = data[idx + ch];
-            const lifted = Math.pow(orig / 255, 0.85) * 255;
+            const lifted = Math.pow(orig / 255, gammaLift) * 255;
             data[idx + ch] = Math.round(orig + (lifted - orig) * alpha);
           }
         }

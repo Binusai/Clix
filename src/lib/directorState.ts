@@ -12,6 +12,8 @@ export interface DirectorMutableState {
   alignedToggle: boolean;
   soloReturnSince: number | null;
   noSmileSince: number | null;
+  backlitSince: number | null;
+  lastBacklitAlertAt: number;
 }
 
 export interface DirectorInput {
@@ -20,6 +22,8 @@ export interface DirectorInput {
   eyesOpen: boolean[];
   faceBboxes: FaceBbox[];
   maxSmile: number;
+  frameLum: number;
+  faceLum: number;
   poses: SmoothedPose[];
   worstJoints: number[][];
   activeTemplate: PoseTemplate | null;
@@ -36,6 +40,7 @@ export interface DirectorOutput {
   cue: CueId | null;
   shouldAutoFire: boolean;
   isRescue: boolean;
+  isBacklit: boolean;
   nextMode: AppMode | null;
 }
 
@@ -44,6 +49,8 @@ const AUTO_FIRE_DEBOUNCE_MS = 2500;
 const SOLO_HYSTERESIS_MS = 10000;
 const MANUAL_OVERRIDE_WINDOW_MS = 30000;
 const NO_SMILE_PROMPT_MS = 2000;
+const BACKLIT_HOLD_MS = 2000;
+const BACKLIT_COOLDOWN_MS = 6000;
 
 function hintToCue(hint: PersonHint): CueId {
   switch (hint) {
@@ -100,6 +107,8 @@ export function createDirectorState(): DirectorMutableState {
     alignedToggle: false,
     soloReturnSince: null,
     noSmileSince: null,
+    backlitSince: null,
+    lastBacklitAlertAt: 0,
   };
 }
 
@@ -109,6 +118,8 @@ export function evaluateDirectorState({
   eyesOpen,
   faceBboxes,
   maxSmile,
+  frameLum,
+  faceLum,
   poses,
   worstJoints,
   activeTemplate,
@@ -144,6 +155,23 @@ export function evaluateDirectorState({
     state.soloReturnSince = null;
   }
 
+  // Check sustained backlit condition (faceLum < 0.5 * frameLum for 2 continuous seconds).
+  let isBacklit = false;
+  if (personCount > 0 && faceBboxes.length > 0 && frameLum > 0 && faceLum < 0.5 * frameLum) {
+    if (state.backlitSince === null) {
+      state.backlitSince = now;
+    } else if (
+      now - state.backlitSince >= BACKLIT_HOLD_MS &&
+      now - state.lastBacklitAlertAt >= BACKLIT_COOLDOWN_MS
+    ) {
+      isBacklit = true;
+      state.lastBacklitAlertAt = now;
+      state.backlitSince = now;
+    }
+  } else {
+    state.backlitSince = null;
+  }
+
   // a. Person count changed.
   if (personCount !== prevCount) {
     state.prevPersonCount = personCount;
@@ -152,18 +180,18 @@ export function evaluateDirectorState({
 
     if (personCount === 1) {
       state.announcedAbsence = false;
-      return { cue: 'detect1', shouldAutoFire: false, isRescue: false, nextMode };
+      return { cue: 'detect1', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
     }
     if (personCount === 2) {
       state.announcedAbsence = false;
-      return { cue: 'detect2', shouldAutoFire: false, isRescue: false, nextMode };
+      return { cue: 'detect2', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
     }
     if (personCount >= 3) {
       state.announcedAbsence = false;
-      return { cue: 'detect3', shouldAutoFire: false, isRescue: false, nextMode };
+      return { cue: 'detect3', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
     }
     state.announcedAbsence = true;
-    return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, nextMode };
+    return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
   }
 
   // b. Zero people in frame.
@@ -171,9 +199,13 @@ export function evaluateDirectorState({
     state.noSmileSince = null;
     if (!state.announcedAbsence) {
       state.announcedAbsence = true;
-      return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, nextMode };
+      return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
     }
-    return { cue: null, shouldAutoFire: false, isRescue: false, nextMode };
+    return { cue: null, shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
+  }
+
+  if (isBacklit) {
+    return { cue: 'backlit', shouldAutoFire: false, isRescue: false, isBacklit: true, nextMode };
   }
 
   // Treat missing face detections as eyesOpen = true so missed faces do not block capture.
@@ -204,14 +236,14 @@ export function evaluateDirectorState({
   ) {
     state.lastAutoFireAt = now;
     state.enteredAt = now;
-    return { cue: null, shouldAutoFire: true, isRescue: false, nextMode };
+    return { cue: null, shouldAutoFire: true, isRescue: false, isBacklit: false, nextMode };
   }
 
   // h. Rescue mode after 12s without alignment.
   const allMatched = perPersonStatus.every((p) => p.state === 'matched');
   if (!allMatched && now - state.enteredAt > RESCUE_TIMEOUT_MS) {
     state.enteredAt = now;
-    return { cue: 'rescue', shouldAutoFire: false, isRescue: true, nextMode };
+    return { cue: 'rescue', shouldAutoFire: false, isRescue: true, isBacklit: false, nextMode };
   }
 
   // Selfie-specific distance, edge, smile, and joint cues.
@@ -220,15 +252,15 @@ export function evaluateDirectorState({
       const box = faceBboxes[i];
       const h = box.maxY - box.minY;
       if (h < 0.15) {
-        return { cue: 'come_closer', shouldAutoFire: false, isRescue: false, nextMode };
+        return { cue: 'come_closer', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
       }
       if (h > 0.65 || box.minX <= 0.01 || box.maxX >= 0.99 || box.minY <= 0.01 || box.maxY >= 0.99) {
-        return { cue: 'step_back', shouldAutoFire: false, isRescue: false, nextMode };
+        return { cue: 'step_back', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
       }
     }
 
     if (!allEyesOpen) {
-      return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, nextMode };
+      return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
     }
 
     if (!allMatched) {
@@ -240,12 +272,12 @@ export function evaluateDirectorState({
         poses,
         activeTemplate,
       );
-      return { cue, shouldAutoFire: false, isRescue: false, nextMode };
+      return { cue, shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
     }
 
     if (state.noSmileSince !== null && now - state.noSmileSince >= NO_SMILE_PROMPT_MS) {
       state.noSmileSince = now;
-      return { cue: 'smile', shouldAutoFire: false, isRescue: false, nextMode };
+      return { cue: 'smile', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
     }
 
     state.alignedToggle = !state.alignedToggle;
@@ -253,6 +285,7 @@ export function evaluateDirectorState({
       cue: state.alignedToggle ? 'aligned' : 'aligned2',
       shouldAutoFire: false,
       isRescue: false,
+      isBacklit: false,
       nextMode,
     };
   }
@@ -264,6 +297,7 @@ export function evaluateDirectorState({
       cue: hintToCue(lowPerson.hint),
       shouldAutoFire: false,
       isRescue: false,
+      isBacklit: false,
       nextMode,
     };
   }
@@ -274,12 +308,13 @@ export function evaluateDirectorState({
       cue: hintToCue(adjustPerson.hint),
       shouldAutoFire: false,
       isRescue: false,
+      isBacklit: false,
       nextMode,
     };
   }
 
   if (!allEyesOpen) {
-    return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, nextMode };
+    return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
   }
 
   state.alignedToggle = !state.alignedToggle;
@@ -287,6 +322,7 @@ export function evaluateDirectorState({
     cue: state.alignedToggle ? 'aligned' : 'aligned2',
     shouldAutoFire: false,
     isRescue: false,
+    isBacklit: false,
     nextMode,
   };
 }

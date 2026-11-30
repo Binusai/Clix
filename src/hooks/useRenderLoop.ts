@@ -1,81 +1,86 @@
 import { useEffect, type MutableRefObject } from 'react';
-import { PoseLandmarker } from '@mediapipe/tasks-vision';
 import {
   fillSelfieWorstJoints,
   fillWorstJoints,
   scorePerson,
   scoreSelfiePerson,
 } from '../lib/alignment';
+import type { FaceBbox } from '../lib/facePipeline';
 import type { SmoothedPose } from '../lib/poseLandmarker';
 import type { PoseTemplate } from '../lib/poseTemplates';
+import { drawBodySilhouette } from '../lib/silhouette';
 import { useAppStore } from '../store/useAppStore';
 
-// Connections limited strictly to the 9 selfie joints: 0, 7, 8, 11, 12, 13, 14, 15, 16.
-const SELFIE_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
-  [0, 7],
-  [0, 8],
-  [7, 8],
-  [11, 12],
-  [11, 13],
-  [13, 15],
-  [12, 14],
-  [14, 16],
-];
+export interface LetterboxRect {
+  drawX: number;
+  drawY: number;
+  drawW: number;
+  drawH: number;
+}
+
+export function computeLetterbox(
+  canvasW: number,
+  canvasH: number,
+  videoW: number,
+  videoH: number,
+): LetterboxRect {
+  const videoAspect = videoW / videoH;
+  const canvasAspect = canvasW / canvasH;
+  if (canvasAspect > videoAspect) {
+    const drawW = canvasH * videoAspect;
+    return { drawX: (canvasW - drawW) * 0.5, drawY: 0, drawW, drawH: canvasH };
+  }
+  const drawH = canvasW / videoAspect;
+  return { drawX: 0, drawY: (canvasH - drawH) * 0.5, drawW: canvasW, drawH };
+}
+
+interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+const CYAN: RgbColor = { r: 34, g: 211, b: 238 };
+const AMBER: RgbColor = { r: 245, g: 158, b: 11 };
+const GREEN: RgbColor = { r: 52, g: 211, b: 153 };
+
+function targetColorForScore(score: number, threshold: number): RgbColor {
+  if (score >= threshold) return GREEN;
+  if (score >= 60) return AMBER;
+  return CYAN;
+}
+
+function targetOpacityForScore(score: number, threshold: number): number {
+  if (score >= threshold) return 0.55;
+  if (score >= 60) return 0.30;
+  return 0.15;
+}
 
 interface UseRenderLoopOptions {
   active: boolean;
-  videoRef: MutableRefObject<HTMLVideoElement | null>;
   canvasRef: MutableRefObject<HTMLCanvasElement | null>;
+  videoDimsRef: MutableRefObject<{ width: number; height: number }>;
   poseLandmarksRef: MutableRefObject<SmoothedPose[]>;
+  faceBboxesRef: MutableRefObject<FaceBbox[]>;
   activeTemplateRef: MutableRefObject<PoseTemplate | null>;
   perPersonScoresRef: MutableRefObject<number[]>;
   perPersonWorstJointsRef: MutableRefObject<number[][]>;
   ringProgressRef: MutableRefObject<number>;
+  backlitUntilRef: MutableRefObject<number>;
   renderFpsRef: MutableRefObject<number>;
-}
-
-function drawSkeletonGraph(
-  ctx: CanvasRenderingContext2D,
-  landmarks: ReadonlyArray<{ x: number; y: number } | undefined>,
-  offsetX: number,
-  offsetY: number,
-  drawW: number,
-  drawH: number,
-  selfieOnly: boolean,
-): void {
-  ctx.beginPath();
-  if (selfieOnly) {
-    for (let c = 0; c < SELFIE_CONNECTIONS.length; c++) {
-      const [start, end] = SELFIE_CONNECTIONS[c];
-      const a = landmarks[start];
-      const b = landmarks[end];
-      if (!a || !b) continue;
-      ctx.moveTo(offsetX + a.x * drawW, offsetY + a.y * drawH);
-      ctx.lineTo(offsetX + b.x * drawW, offsetY + b.y * drawH);
-    }
-  } else {
-    const connections = PoseLandmarker.POSE_CONNECTIONS;
-    for (let c = 0; c < connections.length; c++) {
-      const { start, end } = connections[c];
-      const a = landmarks[start];
-      const b = landmarks[end];
-      if (!a || !b) continue;
-      ctx.moveTo(offsetX + a.x * drawW, offsetY + a.y * drawH);
-      ctx.lineTo(offsetX + b.x * drawW, offsetY + b.y * drawH);
-    }
-  }
-  ctx.stroke();
 }
 
 export function useRenderLoop({
   active,
-  videoRef,
   canvasRef,
+  videoDimsRef,
   poseLandmarksRef,
+  faceBboxesRef,
   activeTemplateRef,
   perPersonScoresRef,
   perPersonWorstJointsRef,
   ringProgressRef,
+  backlitUntilRef,
   renderFpsRef,
 }: UseRenderLoopOptions): void {
   useEffect(() => {
@@ -86,6 +91,14 @@ export function useRenderLoop({
     let fpsWindowStart = performance.now();
     let prevNow = 0;
     let ringAlpha = 0;
+
+    // Per-slot RGB state for 150ms smooth color crossfade.
+    const slotColors: RgbColor[] = [
+      { ...CYAN },
+      { ...CYAN },
+      { ...CYAN },
+      { ...CYAN },
+    ];
 
     const draw = (now: number) => {
       rafId = requestAnimationFrame(draw);
@@ -102,8 +115,8 @@ export function useRenderLoop({
       }
 
       const canvas = canvasRef.current;
-      const video = videoRef.current;
-      if (!canvas || !video || video.videoWidth === 0 || video.videoHeight === 0) {
+      const { width: vw, height: vh } = videoDimsRef.current;
+      if (!canvas || vw === 0 || vh === 0) {
         return;
       }
 
@@ -117,109 +130,96 @@ export function useRenderLoop({
       const shot = useAppStore.getState().shot;
       const isSelfie = shot === 'selfie';
       const matchThreshold = isSelfie ? 80 : 85;
+      const colorStep = Math.min(1, deltaMs / 150);
 
       const poses = poseLandmarksRef.current;
       const template = activeTemplateRef.current;
-      const dpr = window.devicePixelRatio || 1;
 
-      if (poses.length > 0 || template) {
-        // Match <video> object-cover projection so skeletons never stretch on aspect mismatch.
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
-        const scale = Math.max(cw / vw, ch / vh);
-        const drawW = vw * scale;
-        const drawH = vh * scale;
-        const offsetX = (cw - drawW) * 0.5;
-        const offsetY = (ch - drawH) * 0.5;
+      if (template) {
+        const scoredCount = Math.min(poses.length, template.people);
+        perPersonScoresRef.current.length = scoredCount;
+        perPersonWorstJointsRef.current.length = scoredCount;
 
-        // Raw detected skeletons (1.5px white lines, 3px dots).
-        if (poses.length > 0) {
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.fillStyle = '#FFFFFF';
-          ctx.lineWidth = 1.5 * dpr;
-          ctx.lineCap = 'butt';
-          ctx.lineJoin = 'miter';
-          const dotRadius = 1.5 * dpr;
+        for (let i = 0; i < scoredCount; i++) {
+          const observed = poses[i].landmarks;
+          const tplSkeleton = template.skeletons[i];
+          if (!tplSkeleton) continue;
 
-          for (let p = 0; p < poses.length; p++) {
-            const landmarks = poses[p].landmarks;
-            drawSkeletonGraph(ctx, landmarks, offsetX, offsetY, drawW, drawH, isSelfie);
+          perPersonScoresRef.current[i] = isSelfie
+            ? scoreSelfiePerson(observed, tplSkeleton)
+            : scorePerson(observed, tplSkeleton);
 
-            const maxLm = isSelfie ? 17 : landmarks.length;
-            for (let k = 0; k < maxLm && k < landmarks.length; k++) {
-              const lm = landmarks[k];
-              ctx.beginPath();
-              ctx.arc(offsetX + lm.x * drawW, offsetY + lm.y * drawH, dotRadius, 0, Math.PI * 2);
-              ctx.fill();
-            }
+          if (!perPersonWorstJointsRef.current[i]) {
+            perPersonWorstJointsRef.current[i] = [];
+          }
+          if (isSelfie) {
+            fillSelfieWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
+          } else {
+            fillWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
           }
         }
 
-        // Ghost silhouettes from activeTemplateRef + score computation.
-        if (template) {
-          const scoredCount = Math.min(poses.length, template.people);
-          perPersonScoresRef.current.length = scoredCount;
-          perPersonWorstJointsRef.current.length = scoredCount;
+        // Draw clean body silhouettes ONLY for the template(s).
+        for (let i = 0; i < template.people; i++) {
+          const tplSkeleton = template.skeletons[i];
+          if (!tplSkeleton) continue;
 
-          for (let i = 0; i < scoredCount; i++) {
-            const observed = poses[i].landmarks;
-            const tplSkeleton = template.skeletons[i];
-            if (!tplSkeleton) continue;
+          if (i < poses.length) {
+            const score = perPersonScoresRef.current[i] ?? 0;
+            const target = targetColorForScore(score, matchThreshold);
+            const cur = slotColors[i];
+            cur.r = cur.r + (target.r - cur.r) * colorStep;
+            cur.g = cur.g + (target.g - cur.g) * colorStep;
+            cur.b = cur.b + (target.b - cur.b) * colorStep;
 
-            perPersonScoresRef.current[i] = isSelfie
-              ? scoreSelfiePerson(observed, tplSkeleton)
-              : scorePerson(observed, tplSkeleton);
+            const colorStr = `rgb(${Math.round(cur.r)}, ${Math.round(cur.g)}, ${Math.round(cur.b)})`;
+            const opacity = targetOpacityForScore(score, matchThreshold);
 
-            if (!perPersonWorstJointsRef.current[i]) {
-              perPersonWorstJointsRef.current[i] = [];
-            }
-            if (isSelfie) {
-              fillSelfieWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
-            } else {
-              fillWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
-            }
+            drawBodySilhouette(ctx, tplSkeleton, cw, ch, {
+              color: colorStr,
+              opacity,
+              glow: true,
+              mode: shot,
+              dashed: false,
+            });
+          } else {
+            // Waiting ghost when template expects 2 people and only 1 is detected.
+            drawBodySilhouette(ctx, tplSkeleton, cw, ch, {
+              color: '#22D3EE',
+              opacity: 0.15,
+              glow: true,
+              mode: shot,
+              dashed: true,
+            });
           }
-
-          ctx.save();
-          ctx.lineWidth = 4 * dpr;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.shadowBlur = 12 * dpr;
-
-          for (let i = 0; i < template.people; i++) {
-            const tplSkeleton = template.skeletons[i];
-            if (!tplSkeleton) continue;
-
-            if (i < poses.length) {
-              const score = perPersonScoresRef.current[i] ?? 0;
-              const color = score >= 85 ? '#34D399' : '#22D3EE';
-              const alpha = score >= 85 ? 0.7 : score >= 60 ? 0.4 : 0.25;
-              ctx.strokeStyle = color;
-              ctx.shadowColor = color;
-              ctx.globalAlpha = alpha;
-              ctx.setLineDash([]);
-            } else {
-              // Faint dashed silhouette when waiting for another person to join.
-              ctx.strokeStyle = '#22D3EE';
-              ctx.shadowColor = '#22D3EE';
-              ctx.globalAlpha = 0.15;
-              ctx.setLineDash([8 * dpr, 8 * dpr]);
-            }
-
-            drawSkeletonGraph(ctx, tplSkeleton, offsetX, offsetY, drawW, drawH, isSelfie);
-          }
-
-          ctx.restore();
-        } else {
-          perPersonScoresRef.current.length = 0;
-          perPersonWorstJointsRef.current.length = 0;
         }
       } else {
         perPersonScoresRef.current.length = 0;
         perPersonWorstJointsRef.current.length = 0;
       }
 
-      // Capture ring update & draw (after ghosts).
+      // Subtle amber face outline for 1.5s when backlit, drawn AFTER silhouettes.
+      if (backlitUntilRef.current > now) {
+        const boxes = faceBboxesRef.current;
+        if (boxes.length > 0) {
+          ctx.save();
+          ctx.strokeStyle = '#F59E0B';
+          ctx.lineWidth = Math.max(2, cw * 0.0025);
+          ctx.globalAlpha = 0.75;
+          for (let i = 0; i < boxes.length; i++) {
+            const b = boxes[i];
+            ctx.strokeRect(
+              b.minX * cw,
+              b.minY * ch,
+              (b.maxX - b.minX) * cw,
+              (b.maxY - b.minY) * ch,
+            );
+          }
+          ctx.restore();
+        }
+      }
+
+      // Capture ring update & draw.
       const scores = perPersonScoresRef.current;
       const allMatched = scores.length > 0 && scores.every((s) => s >= matchThreshold);
       if (allMatched) {
@@ -241,7 +241,7 @@ export function useRenderLoop({
         const cy = ch * 0.5;
 
         ctx.save();
-        ctx.lineWidth = 3 * dpr;
+        ctx.lineWidth = Math.max(3, Math.min(cw, ch) * 0.004);
         ctx.lineCap = 'round';
         ctx.globalAlpha = ringAlpha;
 
@@ -276,13 +276,15 @@ export function useRenderLoop({
     };
   }, [
     active,
-    videoRef,
     canvasRef,
+    videoDimsRef,
     poseLandmarksRef,
+    faceBboxesRef,
     activeTemplateRef,
     perPersonScoresRef,
     perPersonWorstJointsRef,
     ringProgressRef,
+    backlitUntilRef,
     renderFpsRef,
   ]);
 }

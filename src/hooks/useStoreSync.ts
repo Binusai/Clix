@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { Landmark } from '@mediapipe/tasks-vision';
+import { AutoExposureController } from '../lib/autoExposure';
 import {
   createDirectorState,
   evaluateDirectorState,
@@ -19,6 +20,7 @@ import {
 } from '../store/useAppStore';
 
 const SYNC_INTERVAL_MS = 100;
+const EXPOSURE_INTERVAL_MS = 500;
 const SHOT_HYSTERESIS_TICKS = 30;
 const MANUAL_SHOT_OVERRIDE_MS = 30000;
 
@@ -30,6 +32,7 @@ interface UseStoreSyncOptions {
   perPersonWorstJointsRef: MutableRefObject<number[][]>;
   activeTemplateRef: MutableRefObject<PoseTemplate | null>;
   ringProgressRef: MutableRefObject<number>;
+  backlitUntilRef: MutableRefObject<number>;
   eyesOpenRef: MutableRefObject<boolean[]>;
   faceBboxesRef: MutableRefObject<FaceBbox[]>;
   maxSmileRef: MutableRefObject<number>;
@@ -68,6 +71,7 @@ export function useStoreSync({
   perPersonWorstJointsRef,
   activeTemplateRef,
   ringProgressRef,
+  backlitUntilRef,
   eyesOpenRef,
   faceBboxesRef,
   maxSmileRef,
@@ -75,6 +79,7 @@ export function useStoreSync({
 }: UseStoreSyncOptions): void {
   const directorStateRef = useRef(createDirectorState());
   const wasAllMatchedRef = useRef(false);
+  const luminanceRef = useRef({ frameLum: 128, faceLum: 128 });
   const shotCandidateRef = useRef<{ shot: ShotType | null; ticks: number }>({
     shot: null,
     ticks: 0,
@@ -83,10 +88,22 @@ export function useStoreSync({
   useEffect(() => {
     if (!active) return;
 
+    const autoExposure = new AutoExposureController();
+    let lastExposureAt = 0;
+    let backlitHintTimer: number | null = null;
     const poseOnlyScratch: Landmark[][] = [];
 
     const timer = window.setInterval(() => {
       const now = performance.now();
+      const video = videoRef.current;
+
+      if (video && now - lastExposureAt >= EXPOSURE_INTERVAL_MS) {
+        lastExposureAt = now;
+        const sample = autoExposure.sampleAndApply(video, faceBboxesRef.current);
+        luminanceRef.current.frameLum = sample.frameLum;
+        luminanceRef.current.faceLum = sample.faceLum;
+      }
+
       const poses = poseLandmarksRef.current;
       const posesCount = poses.length;
       const scores = perPersonScoresRef.current;
@@ -95,41 +112,43 @@ export function useStoreSync({
 
       const store = useAppStore.getState();
 
-      // Auto-detect shot type with 30-tick (~3s) hysteresis and 30s manual override.
-      const manualShotOverride =
-        store.lastManualShotChangeAt > 0 &&
-        now - store.lastManualShotChangeAt < MANUAL_SHOT_OVERRIDE_MS;
+      // Auto-detect shot type ONLY when platform supports multiple shots (mobile).
+      if (store.availableShots.length > 1) {
+        const manualShotOverride =
+          store.lastManualShotChangeAt > 0 &&
+          now - store.lastManualShotChangeAt < MANUAL_SHOT_OVERRIDE_MS;
 
-      if (!manualShotOverride && videoRef.current && videoRef.current.videoHeight > 0) {
-        poseOnlyScratch.length = posesCount;
-        for (let i = 0; i < posesCount; i++) {
-          poseOnlyScratch[i] = poses[i].landmarks;
-        }
-        const detected = detectShot(
-          poseOnlyScratch,
-          faceBboxesRef.current,
-          videoRef.current.videoWidth,
-          videoRef.current.videoHeight,
-        );
-        if (detected && detected !== store.shot) {
-          if (shotCandidateRef.current.shot === detected) {
-            shotCandidateRef.current.ticks += 1;
-          } else {
-            shotCandidateRef.current.shot = detected;
-            shotCandidateRef.current.ticks = 1;
+        if (!manualShotOverride && video && video.videoHeight > 0) {
+          poseOnlyScratch.length = posesCount;
+          for (let i = 0; i < posesCount; i++) {
+            poseOnlyScratch[i] = poses[i].landmarks;
           }
-          if (shotCandidateRef.current.ticks >= SHOT_HYSTERESIS_TICKS) {
+          const detected = detectShot(
+            poseOnlyScratch,
+            faceBboxesRef.current,
+            video.videoWidth,
+            video.videoHeight,
+          );
+          if (detected && detected !== store.shot) {
+            if (shotCandidateRef.current.shot === detected) {
+              shotCandidateRef.current.ticks += 1;
+            } else {
+              shotCandidateRef.current.shot = detected;
+              shotCandidateRef.current.ticks = 1;
+            }
+            if (shotCandidateRef.current.ticks >= SHOT_HYSTERESIS_TICKS) {
+              shotCandidateRef.current.shot = null;
+              shotCandidateRef.current.ticks = 0;
+              store.setShot(detected, false);
+            }
+          } else {
             shotCandidateRef.current.shot = null;
             shotCandidateRef.current.ticks = 0;
-            store.setShot(detected, false);
           }
         } else {
           shotCandidateRef.current.shot = null;
           shotCandidateRef.current.ticks = 0;
         }
-      } else {
-        shotCandidateRef.current.shot = null;
-        shotCandidateRef.current.ticks = 0;
       }
 
       const currentShot = useAppStore.getState().shot;
@@ -163,6 +182,8 @@ export function useStoreSync({
         eyesOpen: eyesOpenRef.current,
         faceBboxes: faceBboxesRef.current,
         maxSmile: maxSmileRef.current,
+        frameLum: luminanceRef.current.frameLum,
+        faceLum: luminanceRef.current.faceLum,
         poses,
         worstJoints,
         activeTemplate: activeTemplateRef.current,
@@ -177,6 +198,20 @@ export function useStoreSync({
 
       if (decision.nextMode) {
         useAppStore.getState().setMode(decision.nextMode, false);
+      }
+
+      if (decision.isBacklit) {
+        backlitUntilRef.current = now + 1500;
+        if (useAppStore.getState().mode === 'assisted') {
+          useAppStore.getState().setShowBacklitHint(true);
+          if (backlitHintTimer !== null) {
+            window.clearTimeout(backlitHintTimer);
+          }
+          backlitHintTimer = window.setTimeout(() => {
+            backlitHintTimer = null;
+            useAppStore.getState().setShowBacklitHint(false);
+          }, 2000);
+        }
       }
 
       if (decision.isRescue) {
@@ -195,6 +230,9 @@ export function useStoreSync({
 
     return () => {
       window.clearInterval(timer);
+      if (backlitHintTimer !== null) {
+        window.clearTimeout(backlitHintTimer);
+      }
       wasAllMatchedRef.current = false;
       shotCandidateRef.current = { shot: null, ticks: 0 };
     };
@@ -206,6 +244,7 @@ export function useStoreSync({
     perPersonWorstJointsRef,
     activeTemplateRef,
     ringProgressRef,
+    backlitUntilRef,
     eyesOpenRef,
     faceBboxesRef,
     maxSmileRef,

@@ -3,6 +3,7 @@ import { useAppStore } from '../store/useAppStore';
 
 export function ControlBar() {
   const shot = useAppStore((s) => s.shot);
+  const availableShots = useAppStore((s) => s.availableShots);
   const mode = useAppStore((s) => s.mode);
   const autoFireEnabled = useAppStore((s) => s.autoFireEnabled);
   const setShot = useAppStore((s) => s.setShot);
@@ -11,17 +12,20 @@ export function ControlBar() {
 
   const isSelfie = shot === 'selfie';
   const isSilent = mode === 'assisted';
+  const showShotPill = availableShots.length > 1;
 
   return (
     <div className="fixed bottom-[84px] left-1/2 z-20 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
-      <button
-        type="button"
-        onClick={() => setShot(isSelfie ? 'full' : 'selfie', true)}
-        className="flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] text-white backdrop-blur-[8px]"
-      >
-        <span>{isSelfie ? '🤳' : '📷'}</span>
-        <span>{isSelfie ? 'Selfie' : 'Full'}</span>
-      </button>
+      {showShotPill && (
+        <button
+          type="button"
+          onClick={() => setShot(isSelfie ? 'full' : 'selfie', true)}
+          className="flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] text-white backdrop-blur-[8px]"
+        >
+          <span>{isSelfie ? '🤳' : '📷'}</span>
+          <span>{isSelfie ? 'Selfie' : 'Full'}</span>
+        </button>
+      )}
 
       <motion.button
         type="button"
