@@ -219,6 +219,7 @@ export function useStoreSync({
         worstJoints,
         activeTemplate: activeTemplateRef.current,
         isCapturing: latestStore.isCapturing,
+        lastCaptureAt: latestStore.lastCaptureAt,
         mode: latestStore.mode,
         shot: latestStore.shot,
         framing: latestStore.framing,
@@ -255,7 +256,9 @@ export function useStoreSync({
       }
 
       let banner: string | null = null;
-      if (decision.cueText) {
+      if (decision.poseCompleted) {
+        banner = null;
+      } else if (decision.cueText) {
         banner = decision.cueText;
       } else if (decision.cue === 'smile') {
         banner = 'Give a warm smile';

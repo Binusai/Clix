@@ -10,6 +10,10 @@ export interface DirectorMutableState {
   prevPersonCount: number;
   enteredAt: number;
   lastAutoFireAt: number;
+  lastSeenCaptureAt: number;
+  activePoseId: string | null;
+  poseCompleted: boolean;
+  lastCueSpokenForPose: CueId | null;
   announcedAbsence: boolean;
   alignedToggle: boolean;
   soloReturnSince: number | null;
@@ -31,6 +35,7 @@ export interface DirectorInput {
   worstJoints: number[][];
   activeTemplate: PoseTemplate | null;
   isCapturing: boolean;
+  lastCaptureAt: number;
   mode: AppMode;
   shot: ShotType;
   framing: FramingKind;
@@ -46,6 +51,7 @@ export interface DirectorOutput {
   shouldAutoFire: boolean;
   isRescue: boolean;
   isBacklit: boolean;
+  poseCompleted: boolean;
   nextMode: AppMode | null;
 }
 
@@ -112,6 +118,10 @@ export function createDirectorState(): DirectorMutableState {
     prevPersonCount: 0,
     enteredAt: performance.now(),
     lastAutoFireAt: 0,
+    lastSeenCaptureAt: 0,
+    activePoseId: null,
+    poseCompleted: false,
+    lastCueSpokenForPose: null,
     announcedAbsence: false,
     alignedToggle: false,
     soloReturnSince: null,
@@ -133,6 +143,7 @@ export function evaluateDirectorState({
   poses,
   activeTemplate,
   isCapturing,
+  lastCaptureAt,
   mode,
   shot,
   autoFireEnabled,
@@ -164,6 +175,34 @@ export function evaluateDirectorState({
     state.soloReturnSince = null;
   }
 
+  // Reset pose completion ONLY when the user selects a new pose.
+  const poseId = activeTemplate?.id ?? null;
+  if (poseId !== state.activePoseId) {
+    state.activePoseId = poseId;
+    state.poseCompleted = false;
+    state.lastCueSpokenForPose = null;
+    state.enteredAt = now;
+    state.noSmileSince = null;
+  }
+
+  // Any capture (auto or manual) marks the current pose as done until the next pose is selected.
+  if (lastCaptureAt > state.lastSeenCaptureAt) {
+    state.lastSeenCaptureAt = lastCaptureAt;
+    state.poseCompleted = true;
+  }
+
+  if (state.poseCompleted) {
+    state.prevPersonCount = personCount;
+    return {
+      cue: null,
+      shouldAutoFire: false,
+      isRescue: false,
+      isBacklit: false,
+      poseCompleted: true,
+      nextMode,
+    };
+  }
+
   let isBacklit = false;
   if (personCount > 0 && faceBboxes.length > 0 && frameLum > 0 && faceLum < 0.5 * frameLum) {
     if (state.backlitSince === null) {
@@ -188,18 +227,18 @@ export function evaluateDirectorState({
 
     if (personCount === 1) {
       state.announcedAbsence = false;
-      return { cue: 'detect1', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
+      return { cue: 'detect1', shouldAutoFire: false, isRescue: false, isBacklit, poseCompleted: false, nextMode };
     }
     if (personCount === 2) {
       state.announcedAbsence = false;
-      return { cue: 'detect2', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
+      return { cue: 'detect2', shouldAutoFire: false, isRescue: false, isBacklit, poseCompleted: false, nextMode };
     }
     if (personCount >= 3) {
       state.announcedAbsence = false;
-      return { cue: 'detect3', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
+      return { cue: 'detect3', shouldAutoFire: false, isRescue: false, isBacklit, poseCompleted: false, nextMode };
     }
     state.announcedAbsence = true;
-    return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, isBacklit, nextMode };
+    return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, isBacklit, poseCompleted: false, nextMode };
   }
 
   // b. Zero people in frame.
@@ -207,13 +246,13 @@ export function evaluateDirectorState({
     state.noSmileSince = null;
     if (!state.announcedAbsence) {
       state.announcedAbsence = true;
-      return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
+      return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, isBacklit: false, poseCompleted: false, nextMode };
     }
-    return { cue: null, shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
+    return { cue: null, shouldAutoFire: false, isRescue: false, isBacklit: false, poseCompleted: false, nextMode };
   }
 
   if (isBacklit) {
-    return { cue: 'backlit', shouldAutoFire: false, isRescue: false, isBacklit: true, nextMode };
+    return { cue: 'backlit', shouldAutoFire: false, isRescue: false, isBacklit: true, poseCompleted: false, nextMode };
   }
 
   let allEyesOpen = true;
@@ -243,7 +282,7 @@ export function evaluateDirectorState({
 
   const allMatched = perPersonStatus.every((p) => p.state === 'matched');
 
-  // Instant auto-fire once aligned + eyes open + target expression/gesture satisfied (no slow timer).
+  // Instant auto-fire once aligned + eyes open + target expression/gesture satisfied.
   if (
     autoFireEnabled &&
     allMatched &&
@@ -256,105 +295,68 @@ export function evaluateDirectorState({
   ) {
     state.lastAutoFireAt = now;
     state.enteredAt = now;
-    return { cue: null, shouldAutoFire: true, isRescue: false, isBacklit: false, nextMode };
+    state.poseCompleted = true;
+    return { cue: null, shouldAutoFire: true, isRescue: false, isBacklit: false, poseCompleted: true, nextMode };
   }
+
+  const emitOnceOrThrottle = (cue: CueId): DirectorOutput => {
+    if (cue === 'aligned' && state.lastCueSpokenForPose === 'aligned') {
+      return { cue: null, shouldAutoFire: false, isRescue: false, isBacklit: false, poseCompleted: false, nextMode };
+    }
+    state.lastCueSpokenForPose = cue;
+    return { cue, shouldAutoFire: false, isRescue: false, isBacklit: false, poseCompleted: false, nextMode };
+  };
 
   // Selfie coaching: loose, natural, bilateral.
   if (shot === 'selfie' && activeTemplate) {
     if (activeTemplate.requiresHand && !handSatisfied) {
-      return {
-        cue: gestureToCue(activeTemplate.handGesture),
-        shouldAutoFire: false,
-        isRescue: false,
-        isBacklit: false,
-        nextMode,
-      };
+      return emitOnceOrThrottle(gestureToCue(activeTemplate.handGesture));
     }
 
     if (face0) {
       const dx = face0.centerX - activeTemplate.centerX;
       if (Math.abs(dx) > 0.24) {
-        return {
-          cue: dx > 0 ? 'shift_left' : 'shift_right',
-          shouldAutoFire: false,
-          isRescue: false,
-          isBacklit: false,
-          nextMode,
-        };
+        return emitOnceOrThrottle(dx > 0 ? 'shift_left' : 'shift_right');
       }
 
       const tiltDiff = Math.abs(face0.tiltDeg) - Math.abs(activeTemplate.targetTiltDeg);
       if (Math.abs(tiltDiff) > 16) {
-        return {
-          cue: face0.tiltDeg < activeTemplate.targetTiltDeg ? 'tilt_right' : 'tilt_left',
-          shouldAutoFire: false,
-          isRescue: false,
-          isBacklit: false,
-          nextMode,
-        };
+        return emitOnceOrThrottle(
+          face0.tiltDeg < activeTemplate.targetTiltDeg ? 'tilt_right' : 'tilt_left',
+        );
       }
     }
 
     if (!allEyesOpen && activeTemplate.targetExpression !== 'wink') {
-      return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
+      return emitOnceOrThrottle('eyes_closed');
     }
 
     if (!exprSatisfied) {
-      return {
-        cue: expressionToCue(activeTemplate.targetExpression),
-        shouldAutoFire: false,
-        isRescue: false,
-        isBacklit: false,
-        nextMode,
-      };
+      return emitOnceOrThrottle(expressionToCue(activeTemplate.targetExpression));
     }
 
-    return {
-      cue: 'aligned',
-      shouldAutoFire: false,
-      isRescue: false,
-      isBacklit: false,
-      nextMode,
-    };
+    return emitOnceOrThrottle('aligned');
   }
 
   // Full-body rescue & coaching.
   if (!allMatched && now - state.enteredAt > RESCUE_TIMEOUT_MS) {
     state.enteredAt = now;
-    return { cue: 'rescue', shouldAutoFire: false, isRescue: true, isBacklit: false, nextMode };
+    return emitOnceOrThrottle('rescue');
   }
 
   const lowPerson = perPersonStatus.find((p) => p.score < 60);
   if (lowPerson) {
-    return {
-      cue: hintToCue(lowPerson.hint),
-      shouldAutoFire: false,
-      isRescue: false,
-      isBacklit: false,
-      nextMode,
-    };
+    return emitOnceOrThrottle(hintToCue(lowPerson.hint));
   }
 
   const adjustPerson = perPersonStatus.find((p) => p.score < 75);
   if (adjustPerson) {
-    return {
-      cue: hintToCue(adjustPerson.hint),
-      shouldAutoFire: false,
-      isRescue: false,
-      isBacklit: false,
-      nextMode,
-    };
+    return emitOnceOrThrottle(hintToCue(adjustPerson.hint));
   }
 
   if (!allEyesOpen) {
-    return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
+    return emitOnceOrThrottle('eyes_closed');
   }
 
-  return {
-    cue: 'aligned',
-    shouldAutoFire: false,
-    isRescue: false,
-    isBacklit: false,
-    nextMode,
-  };
+  return emitOnceOrThrottle('aligned');
 }

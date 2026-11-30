@@ -45,6 +45,7 @@ interface AppState {
   lastManualModeChangeAt: number;
   lastShotChangeAt: number;
   lastManualShotChangeAt: number;
+  lastCaptureAt: number;
   isCapturing: boolean;
   showBacklitHint: boolean;
   statusBanner: string | null;
@@ -90,6 +91,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lastManualModeChangeAt: 0,
   lastShotChangeAt: 0,
   lastManualShotChangeAt: 0,
+  lastCaptureAt: 0,
   isCapturing: false,
   showBacklitHint: false,
   statusBanner: null,
@@ -134,7 +136,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
   setAutoFireEnabled: (autoFireEnabled) => set({ autoFireEnabled }),
-  setIsCapturing: (isCapturing) => set({ isCapturing }),
+  setIsCapturing: (isCapturing) =>
+    set((s) => ({
+      isCapturing,
+      lastCaptureAt: isCapturing ? performance.now() : s.lastCaptureAt,
+    })),
   setShowBacklitHint: (showBacklitHint) => set({ showBacklitHint }),
   setStatusBanner: (statusBanner) => set({ statusBanner }),
   setPerPersonStatus: (perPersonStatus) => set({ perPersonStatus }),

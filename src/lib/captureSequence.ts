@@ -394,10 +394,6 @@ export class CaptureController {
     store.setIsCapturing(true);
     shutterClick();
 
-    if (isAuto) {
-      voiceDirector.speak('capturing');
-    }
-
     try {
       const sample = await this.sampleBurstFrame(video, refs);
       if (this.disposed) {
