@@ -29,10 +29,10 @@ export function CaptureOverlay() {
               borderRadius: 0,
             }}
             animate={{
-              top: 'calc(100vh - 120px)',
-              left: 'calc(100vw - 120px)',
-              width: 96,
-              height: 96,
+              top: 'calc(100vh - 72px)',
+              left: '16px',
+              width: 56,
+              height: 56,
               borderRadius: 8,
             }}
             transition={{
@@ -51,48 +51,49 @@ export function CaptureOverlay() {
           />
         </div>
       ) : (
-        <>
+        <button
+          type="button"
+          onClick={() => setPreviewIndex(0)}
+          aria-label="View captured photo"
+          className="fixed bottom-4 left-4 z-20 h-14 w-14 overflow-hidden rounded-[8px] border border-white/25 p-0"
+        >
+          <img
+            src={thumbnailUrl}
+            alt=""
+            className="h-full w-full object-cover"
+          />
+        </button>
+      )}
+
+      {activePreviewUrl && !isCapturing && (
+        <div
+          onClick={() => setPreviewIndex(null)}
+          className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#0A0A0B] p-4"
+        >
+          <img
+            src={activePreviewUrl}
+            alt=""
+            className="max-h-[78vh] w-full object-contain"
+          />
           {multiShotUrls.length > 0 && (
-            <div className="fixed bottom-[128px] right-6 z-20 flex gap-1">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mt-4 flex items-center gap-2"
+            >
               {multiShotUrls.map((url, idx) => (
                 <button
                   key={url}
                   type="button"
                   onClick={() => setPreviewIndex(idx)}
-                  aria-label={`View shot ${idx + 1}`}
-                  className="h-[72px] w-[72px] overflow-hidden rounded-[6px] p-0"
+                  className={`h-16 w-16 overflow-hidden rounded-[6px] border-2 p-0 ${
+                    previewIndex === idx ? 'border-[#22D3EE]' : 'border-white/20'
+                  }`}
                 >
                   <img src={url} alt="" className="h-full w-full object-cover" />
                 </button>
               ))}
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={() => setPreviewIndex(0)}
-            aria-label="View captured photo"
-            className="fixed bottom-6 right-6 z-20 h-24 w-24 overflow-hidden rounded-[8px] p-0"
-          >
-            <img
-              src={thumbnailUrl}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          </button>
-        </>
-      )}
-
-      {activePreviewUrl && !isCapturing && (
-        <div
-          onClick={() => setPreviewIndex(null)}
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#0A0A0B]"
-        >
-          <img
-            src={activePreviewUrl}
-            alt=""
-            className="h-full w-full object-contain"
-          />
         </div>
       )}
     </>

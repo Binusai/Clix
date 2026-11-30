@@ -36,7 +36,7 @@ export function ShutterButton({ onCapture }: ShutterButtonProps) {
   const opacityClass = disabled
     ? 'opacity-40'
     : autoFireEnabled
-      ? 'opacity-60'
+      ? 'opacity-75'
       : 'opacity-100';
 
   return (
@@ -45,9 +45,9 @@ export function ShutterButton({ onCapture }: ShutterButtonProps) {
       disabled={disabled}
       onClick={onCapture}
       aria-label="Capture photo"
-      className={`fixed bottom-6 left-1/2 z-20 flex h-12 w-16 -translate-x-1/2 items-center justify-center rounded-[24px] bg-white/[0.92] transition-opacity duration-150 ${opacityClass}`}
+      className={`fixed bottom-4 left-1/2 z-20 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full border-2 border-white/50 bg-transparent p-1 transition-opacity duration-150 ${opacityClass}`}
     >
-      <span className="h-5 w-5 rounded-full bg-[#0A0A0B]" />
+      <span className="h-full w-full rounded-full bg-white/[0.94]" />
     </button>
   );
 }

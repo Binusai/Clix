@@ -152,7 +152,7 @@ export function useStoreSync({
       }
 
       const currentShot = useAppStore.getState().shot;
-      const matchThreshold = currentShot === 'selfie' ? 80 : 85;
+      const matchThreshold = currentShot === 'selfie' ? 75 : 85;
 
       const next: PersonStatus[] = [];
       for (let i = 0; i < count; i++) {
@@ -220,6 +220,30 @@ export function useStoreSync({
 
       if (decision.cue) {
         voiceDirector.speak(decision.cue);
+      }
+
+      let banner: string | null = null;
+      if (decision.cue === 'smile') {
+        banner = 'Smile!';
+      } else if (allMatchedNow) {
+        banner = 'Hold that...';
+      } else if (decision.cue === 'backlit') {
+        banner = 'Turn toward the light';
+      } else if (decision.cue === 'chin_down') {
+        banner = 'Chin down a little';
+      } else if (decision.cue === 'chin_up') {
+        banner = 'Chin up a little';
+      } else if (decision.cue === 'hand_face') {
+        banner = 'Raise hand to match pose';
+      } else if (decision.cue === 'come_closer') {
+        banner = 'Come a little closer';
+      } else if (decision.cue === 'step_back') {
+        banner = 'Step back slightly';
+      } else if (decision.cue === 'eyes_closed') {
+        banner = 'Eyes open';
+      }
+      if (useAppStore.getState().statusBanner !== banner) {
+        useAppStore.getState().setStatusBanner(banner);
       }
 
       if (decision.shouldAutoFire) {

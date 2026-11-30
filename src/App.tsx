@@ -10,6 +10,7 @@ import { PerPersonPills } from './components/PerPersonPills';
 import { PoseVibeBar } from './components/PoseVibeBar';
 import { PrivacyPanel } from './components/PrivacyPanel';
 import { ShutterButton } from './components/ShutterButton';
+import { StatusBanner } from './components/StatusBanner';
 import { TrustBadge } from './components/TrustBadge';
 import { useCameraPipeline } from './hooks/useCameraPipeline';
 import { voiceDirector } from './lib/voiceDirector';
@@ -30,6 +31,7 @@ export default function App() {
     triggerCapture,
     isReady,
     isSwitching,
+    mirrored,
     progress,
     error,
   } = useCameraPipeline();
@@ -89,8 +91,10 @@ export default function App() {
             canvasRef={canvasRef}
             error={error}
             isSwitching={isSwitching}
+            mirrored={mirrored}
           />
           <TrustBadge onOpen={() => setPrivacyOpen(true)} />
+          <StatusBanner />
           <BacklitHint />
           <CaptureScorecard />
           <PerPersonPills />

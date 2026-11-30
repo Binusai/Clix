@@ -18,7 +18,7 @@ import { useDetectionLoop } from './useDetectionLoop';
 import { useRenderLoop } from './useRenderLoop';
 import { useStoreSync } from './useStoreSync';
 
-const TEMPLATE_POLL_MS = 500;
+const TEMPLATE_POLL_MS = 300;
 
 export function useCameraPipeline() {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -45,8 +45,11 @@ export function useCameraPipeline() {
 
   const shot = useAppStore((s) => s.shot);
   const vibe = useAppStore((s) => s.vibe);
+  const selectedPoseIndex = useAppStore((s) => s.selectedPoseIndex);
+
   const [isReady, setIsReady] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
+  const [mirrored, setMirrored] = useState(true);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +90,7 @@ export function useCameraPipeline() {
 
       streamRef.current = stream;
       currentFacingRef.current = facingMode;
+      setMirrored(facingMode === 'user');
       video.srcObject = stream;
 
       await new Promise<void>((resolve) => {
@@ -112,7 +116,6 @@ export function useCameraPipeline() {
       setCameraStreamsActive(1);
       console.log('Camera started');
 
-      // Ensure multi-camera devices always expose both Selfie and Back Cam after permission grant.
       if (navigator.mediaDevices?.enumerateDevices) {
         const devices = await navigator.mediaDevices.enumerateDevices();
         const videoInputs = devices.filter((d) => d.kind === 'videoinput');
@@ -141,13 +144,17 @@ export function useCameraPipeline() {
 
       stopStream();
 
+      // Give mobile camera HAL ~80ms to release hardware before acquiring the opposite camera.
+      if (hadStream) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 80));
+      }
+
       try {
         let stream: MediaStream;
         let resolvedFacing: 'user' | 'environment' = targetFacing;
 
         if (targetFacing === 'environment') {
           try {
-            // Force exact environment camera so mobile Chrome never reuses cached front cam.
             stream = await acquireCameraStream({
               facingMode: { exact: 'environment' },
               width: { ideal: 1920 },
@@ -159,8 +166,13 @@ export function useCameraPipeline() {
               const devices = await navigator.mediaDevices.enumerateDevices();
               const cams = devices.filter((d) => d.kind === 'videoinput');
               const backCam =
-                cams.find((d) => /back|rear|environment/i.test(d.label)) ??
-                cams.find((d) => d.deviceId && d.deviceId !== currentDeviceId);
+                cams.find((d) => /back|rear|environment|camera\s*0/i.test(d.label)) ??
+                cams.find(
+                  (d) =>
+                    d.deviceId &&
+                    d.deviceId !== currentDeviceId &&
+                    !/front|user|facetime/i.test(d.label),
+                );
               if (backCam) {
                 try {
                   backStream = await acquireCameraStream({
@@ -302,7 +314,7 @@ export function useCameraPipeline() {
 
   const loopsActive = isReady && !error;
 
-  // Always keep the selected vibe's outline active immediately on shot or vibe change.
+  // Always keep the selected vibe + pose index active immediately on change.
   useEffect(() => {
     if (!loopsActive) return;
 
@@ -320,6 +332,7 @@ export function useCameraPipeline() {
         anchorRef.current,
         shot,
         vibe,
+        selectedPoseIndex,
       );
     };
 
@@ -329,7 +342,7 @@ export function useCameraPipeline() {
       window.clearInterval(timer);
       activeTemplateRef.current = null;
     };
-  }, [loopsActive, shot, vibe]);
+  }, [loopsActive, shot, vibe, selectedPoseIndex]);
 
   const triggerCapture = useCallback((isAuto = false) => {
     void captureControllerRef.current?.trigger(
@@ -409,6 +422,7 @@ export function useCameraPipeline() {
     triggerCapture: handleManualCapture,
     isReady,
     isSwitching,
+    mirrored,
     progress,
     error,
   };

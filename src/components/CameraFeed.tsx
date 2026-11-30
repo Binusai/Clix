@@ -1,12 +1,12 @@
 import type { RefObject } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useAppStore } from '../store/useAppStore';
 
 interface CameraFeedProps {
   videoRef: RefObject<HTMLVideoElement>;
   canvasRef: RefObject<HTMLCanvasElement>;
   error: string | null;
   isSwitching: boolean;
+  mirrored: boolean;
 }
 
 export function CameraFeed({
@@ -14,9 +14,8 @@ export function CameraFeed({
   canvasRef,
   error,
   isSwitching,
+  mirrored,
 }: CameraFeedProps) {
-  const shot = useAppStore((s) => s.shot);
-
   if (error) {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-[#0A0A0B] px-6 text-center text-sm text-white/80">
@@ -30,7 +29,7 @@ export function CameraFeed({
       <div
         className="relative h-full w-full"
         style={{
-          transform: shot === 'selfie' ? 'scaleX(-1)' : 'scaleX(1)',
+          transform: mirrored ? 'scaleX(-1)' : 'scaleX(1)',
         }}
       >
         <video
@@ -45,6 +44,14 @@ export function CameraFeed({
           ref={canvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full object-cover"
         />
+      </div>
+
+      {/* Subtle viewfinder corner brackets matching Clix camera UI */}
+      <div className="pointer-events-none fixed inset-x-4 bottom-[220px] top-16 z-10">
+        <span className="absolute left-0 top-0 h-5 w-5 border-l-2 border-t-2 border-white/40" />
+        <span className="absolute right-0 top-0 h-5 w-5 border-r-2 border-t-2 border-white/40" />
+        <span className="absolute bottom-0 left-0 h-5 w-5 border-b-2 border-l-2 border-white/40" />
+        <span className="absolute bottom-0 right-0 h-5 w-5 border-b-2 border-r-2 border-white/40" />
       </div>
 
       <AnimatePresence>

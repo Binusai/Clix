@@ -36,6 +36,7 @@ interface AppState {
   mode: AppMode;
   shot: ShotType;
   vibe: PoseVibe;
+  selectedPoseIndex: number;
   availableShots: ShotType[];
   autoFireEnabled: boolean;
   lastModeChangeAt: number;
@@ -44,6 +45,7 @@ interface AppState {
   lastManualShotChangeAt: number;
   isCapturing: boolean;
   showBacklitHint: boolean;
+  statusBanner: string | null;
   lastScore: Scorecard | null;
   burstReason: string | null;
   commentary: string | null;
@@ -53,10 +55,12 @@ interface AppState {
   setMode: (mode: AppMode, isManual?: boolean) => void;
   setShot: (shot: ShotType, isManual?: boolean) => void;
   setVibe: (vibe: PoseVibe) => void;
+  setSelectedPoseIndex: (index: number) => void;
   setAvailableShots: (shots: ShotType[]) => void;
   setAutoFireEnabled: (autoFireEnabled: boolean) => void;
   setIsCapturing: (isCapturing: boolean) => void;
   setShowBacklitHint: (showBacklitHint: boolean) => void;
+  setStatusBanner: (statusBanner: string | null) => void;
   setPerPersonStatus: (perPersonStatus: PersonStatus[]) => void;
   setLastScore: (lastScore: Scorecard | null) => void;
   setCaptureScorecard: (
@@ -73,6 +77,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   mode: 'solo',
   shot: initialShot,
   vibe: 'casual',
+  selectedPoseIndex: 0,
   availableShots: initialAvailableShots,
   autoFireEnabled: true,
   lastModeChangeAt: 0,
@@ -81,6 +86,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lastManualShotChangeAt: 0,
   isCapturing: false,
   showBacklitHint: false,
+  statusBanner: null,
   lastScore: null,
   burstReason: null,
   commentary: null,
@@ -110,7 +116,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...(isManual ? { lastManualShotChangeAt: now } : {}),
     });
   },
-  setVibe: (vibe) => set({ vibe }),
+  setVibe: (vibe) => set({ vibe, selectedPoseIndex: 0 }),
+  setSelectedPoseIndex: (selectedPoseIndex) => set({ selectedPoseIndex }),
   setAvailableShots: (shots) => {
     const current = get().shot;
     set({
@@ -121,6 +128,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setAutoFireEnabled: (autoFireEnabled) => set({ autoFireEnabled }),
   setIsCapturing: (isCapturing) => set({ isCapturing }),
   setShowBacklitHint: (showBacklitHint) => set({ showBacklitHint }),
+  setStatusBanner: (statusBanner) => set({ statusBanner }),
   setPerPersonStatus: (perPersonStatus) => set({ perPersonStatus }),
   setLastScore: (lastScore) => set({ lastScore }),
   setCaptureScorecard: (lastScore, burstReason, commentary) =>
@@ -131,6 +139,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       isCapturing: false,
       showBacklitHint: false,
+      statusBanner: null,
       lastScore: null,
       burstReason: null,
       commentary: null,

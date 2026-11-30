@@ -67,6 +67,18 @@ function hintToCue(hint: PersonHint): CueId {
   }
 }
 
+function templateRaisesHand(template: PoseTemplate | null, personIdx: number): boolean {
+  const skel = template?.skeletons[personIdx];
+  if (!skel) return false;
+  const lS = skel[11];
+  const rS = skel[12];
+  const lW = skel[15];
+  const rW = skel[16];
+  const leftRaised = Boolean(lS && lW && lW.y < lS.y + 0.08);
+  const rightRaised = Boolean(rS && rW && rW.y < rS.y + 0.08);
+  return leftRaised || rightRaised;
+}
+
 function selfieJointCue(
   worstJoint: number | undefined,
   personIdx: number,
@@ -90,12 +102,12 @@ function selfieJointCue(
     return 'tilt_left';
   }
   if (worstJoint !== undefined && worstJoint >= 13 && worstJoint <= 16) {
-    return 'hand_face';
+    return templateRaisesHand(template, personIdx) ? 'hand_face' : 'turn_shoulder';
   }
   if (worstJoint === 11 || worstJoint === 12) {
     return 'turn_shoulder';
   }
-  return 'hand_face';
+  return 'look_cam';
 }
 
 export function createDirectorState(): DirectorMutableState {
@@ -218,7 +230,7 @@ export function evaluateDirectorState({
   }
 
   // Track continuous lack of smile when eyes are open.
-  if (allEyesOpen && faceBboxes.length > 0 && maxSmile < 0.3) {
+  if (allEyesOpen && faceBboxes.length > 0 && maxSmile < 0.25) {
     if (state.noSmileSince === null) {
       state.noSmileSince = now;
     }

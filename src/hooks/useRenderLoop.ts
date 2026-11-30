@@ -129,7 +129,7 @@ export function useRenderLoop({
 
       const shot = useAppStore.getState().shot;
       const isSelfie = shot === 'selfie';
-      const matchThreshold = isSelfie ? 80 : 85;
+      const matchThreshold = isSelfie ? 75 : 85;
       const colorStep = Math.min(1, deltaMs / 150);
 
       const poses = poseLandmarksRef.current;

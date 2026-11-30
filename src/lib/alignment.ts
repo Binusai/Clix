@@ -122,6 +122,40 @@ export function scorePerson(
   return Math.round(totalScore / count);
 }
 
+function isTemplateHandRaised(
+  template: Array<TemplatePoint | undefined>,
+  wristIdx: number,
+  shoulderIdx: number,
+): boolean {
+  const wrist = template[wristIdx];
+  const shoulder = template[shoulderIdx];
+  if (!wrist || !shoulder) return false;
+  return wrist.y < shoulder.y + 0.08;
+}
+
+function isArmJointScorable(
+  idx: number,
+  observed: Landmark[],
+  template: Array<TemplatePoint | undefined>,
+): boolean {
+  if (idx !== 13 && idx !== 14 && idx !== 15 && idx !== 16) return true;
+  const isLeft = idx === 13 || idx === 15;
+  const wristIdx = isLeft ? 15 : 16;
+  const shoulderIdx = isLeft ? 11 : 12;
+  if (isTemplateHandRaised(template, wristIdx, shoulderIdx)) {
+    return true;
+  }
+  const obs = observed[idx];
+  if (!obs) return false;
+  return (
+    (obs.visibility ?? 0) > 0.55 &&
+    obs.x > 0.03 &&
+    obs.x < 0.97 &&
+    obs.y > 0.03 &&
+    obs.y < 0.96
+  );
+}
+
 export function scoreSelfiePerson(
   observed: Landmark[],
   template: Array<TemplatePoint | undefined>,
@@ -139,6 +173,7 @@ export function scoreSelfiePerson(
   for (let i = 0; i < SELFIE_JOINT_INDICES.length; i++) {
     const idx = SELFIE_JOINT_INDICES[i];
     if (!obsValid[idx] || !tplValid[idx]) continue;
+    if (!isArmJointScorable(idx, observed, template)) continue;
 
     const w = selfieJointWeight(idx);
     const maxD = w === 3 ? SELFIE_HEAD_MAX_DISTANCE : MAX_DISTANCE;
@@ -275,6 +310,7 @@ export function fillSelfieWorstJoints(
   for (let i = 0; i < SELFIE_JOINT_INDICES.length; i++) {
     const idx = SELFIE_JOINT_INDICES[i];
     if (!obsValid[idx] || !tplValid[idx]) continue;
+    if (!isArmJointScorable(idx, observed, template)) continue;
 
     scratchIndices[n] = idx;
     scratchDistances[n] = Math.hypot(obsNormX[idx] - tplNormX[idx], obsNormY[idx] - tplNormY[idx]);
