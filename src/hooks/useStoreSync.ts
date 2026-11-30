@@ -270,6 +270,8 @@ export function useStoreSync({
         banner = 'Playful wink';
       } else if (decision.cue === 'laugh') {
         banner = 'Candid laugh!';
+      } else if (decision.cue === 'surprise') {
+        banner = 'Playful gasp!';
       } else if (decision.cue === 'soft_gaze') {
         banner = 'Soft relaxed gaze';
       } else if (decision.cue === 'shift_left') {
@@ -277,7 +279,7 @@ export function useStoreSync({
       } else if (decision.cue === 'shift_right') {
         banner = 'Shift slightly right';
       } else if (allMatchedNow) {
-        banner = 'Hold that...';
+        banner = 'Matched!';
       } else if (decision.cue === 'backlit') {
         banner = 'Turn toward the light';
       } else if (decision.cue === 'chin_down') {
@@ -296,6 +298,18 @@ export function useStoreSync({
         banner = 'Show peace sign';
       } else if (decision.cue === 'hand_wave') {
         banner = 'Casual wave';
+      } else if (decision.cue === 'hand_glasses') {
+        banner = 'Touch temple / glasses';
+      } else if (decision.cue === 'hand_collar') {
+        banner = 'Adjust collar lightly';
+      } else if (decision.cue === 'hand_shush') {
+        banner = 'Finger near lips';
+      } else if (decision.cue === 'hand_shade') {
+        banner = 'Shade brow lightly';
+      } else if (decision.cue === 'hand_heart') {
+        banner = 'Hand heart near cheek';
+      } else if (decision.cue === 'hand_highfive') {
+        banner = 'Raise hand high';
       } else if (decision.cue === 'hand_face') {
         banner = 'Raise hand to match pose';
       } else if (decision.cue === 'come_closer') {

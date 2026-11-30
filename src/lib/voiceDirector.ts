@@ -31,12 +31,19 @@ export type CueId =
   | 'hand_chin'
   | 'hand_peace'
   | 'hand_wave'
+  | 'hand_glasses'
+  | 'hand_collar'
+  | 'hand_shush'
+  | 'hand_shade'
+  | 'hand_heart'
+  | 'hand_highfive'
   | 'smile'
   | 'smirk'
   | 'soft_gaze'
   | 'pout'
   | 'wink'
   | 'laugh'
+  | 'surprise'
   | 'shift_left'
   | 'shift_right'
   | 'look_cam'
@@ -74,12 +81,19 @@ const CUE_TEXT: Record<CueId, string> = {
   hand_chin: 'Rest your chin lightly on your hand.',
   hand_peace: 'Show a peace sign near your cheek.',
   hand_wave: 'Give a casual wave.',
+  hand_glasses: 'Touch near your temple or glasses.',
+  hand_collar: 'Adjust your collar lightly.',
+  hand_shush: 'Bring a finger near your lips.',
+  hand_shade: 'Shade your brow lightly with a hand.',
+  hand_heart: 'Make a hand heart near your cheek.',
+  hand_highfive: 'Raise a hand for a high five.',
   smile: 'Give a warm smile.',
   smirk: 'Give a subtle smirk.',
   soft_gaze: 'Soft relaxed gaze.',
   pout: 'Give a slight pout.',
   wink: 'Give a playful wink.',
   laugh: 'Candid laugh.',
+  surprise: 'Give a playful surprised look.',
   shift_left: 'Move slightly to the left third.',
   shift_right: 'Move slightly to the right third.',
   look_cam: 'Look toward the lens.',

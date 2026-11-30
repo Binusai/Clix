@@ -91,6 +91,8 @@ function expressionToCue(target: ExpressionTarget): CueId {
       return 'wink';
     case 'laugh':
       return 'laugh';
+    case 'surprise':
+      return 'surprise';
   }
 }
 
@@ -108,6 +110,18 @@ function gestureToCue(gesture: HandGesture): CueId {
       return 'hand_peace';
     case 'wave':
       return 'hand_wave';
+    case 'glasses':
+      return 'hand_glasses';
+    case 'collar':
+      return 'hand_collar';
+    case 'shush':
+      return 'hand_shush';
+    case 'shade':
+      return 'hand_shade';
+    case 'heart':
+      return 'hand_heart';
+    case 'highfive':
+      return 'hand_highfive';
     default:
       return 'hand_face';
   }
@@ -307,18 +321,13 @@ export function evaluateDirectorState({
     return { cue, shouldAutoFire: false, isRescue: false, isBacklit: false, poseCompleted: false, nextMode };
   };
 
-  // Selfie coaching: loose, natural, bilateral.
+  // Selfie coaching: pure pose + expression matching (NO XY alignment!).
   if (shot === 'selfie' && activeTemplate) {
     if (activeTemplate.requiresHand && !handSatisfied) {
       return emitOnceOrThrottle(gestureToCue(activeTemplate.handGesture));
     }
 
     if (face0) {
-      const dx = face0.centerX - activeTemplate.centerX;
-      if (Math.abs(dx) > 0.24) {
-        return emitOnceOrThrottle(dx > 0 ? 'shift_left' : 'shift_right');
-      }
-
       const tiltDiff = Math.abs(face0.tiltDeg) - Math.abs(activeTemplate.targetTiltDeg);
       if (Math.abs(tiltDiff) > 16) {
         return emitOnceOrThrottle(

@@ -335,7 +335,6 @@ export function useCameraPipeline() {
         shot,
         vibe,
         selectedPoseIndex,
-        framing,
       );
     };
 

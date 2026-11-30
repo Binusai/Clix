@@ -94,7 +94,6 @@ export function useRenderLoop({
     let prevNow = 0;
     let ringAlpha = 0;
 
-    // Per-slot RGB state for 150ms smooth color crossfade.
     const slotColors: RgbColor[] = [
       { ...CYAN },
       { ...CYAN },
@@ -172,37 +171,40 @@ export function useRenderLoop({
           }
         }
 
-        // Draw clean body/head outline ONLY for the template(s).
-        for (let i = 0; i < template.people; i++) {
-          const tplSkeleton = template.skeletons[i];
-          if (!tplSkeleton) continue;
+        // In Selfie mode, keep the camera feed 100% clean (3D Mannequin card shows the pose).
+        // In Full / Back Camera mode, draw the clean full-body silhouette outline.
+        if (!isSelfie) {
+          for (let i = 0; i < template.people; i++) {
+            const tplSkeleton = template.skeletons[i];
+            if (!tplSkeleton) continue;
 
-          if (i < trackedCount) {
-            const score = perPersonScoresRef.current[i] ?? 0;
-            const target = targetColorForScore(score, matchThreshold);
-            const cur = slotColors[i];
-            cur.r = cur.r + (target.r - cur.r) * colorStep;
-            cur.g = cur.g + (target.g - cur.g) * colorStep;
-            cur.b = cur.b + (target.b - cur.b) * colorStep;
+            if (i < trackedCount) {
+              const score = perPersonScoresRef.current[i] ?? 0;
+              const target = targetColorForScore(score, matchThreshold);
+              const cur = slotColors[i];
+              cur.r = cur.r + (target.r - cur.r) * colorStep;
+              cur.g = cur.g + (target.g - cur.g) * colorStep;
+              cur.b = cur.b + (target.b - cur.b) * colorStep;
 
-            const colorStr = `rgb(${Math.round(cur.r)}, ${Math.round(cur.g)}, ${Math.round(cur.b)})`;
-            const opacity = targetOpacityForScore(score, matchThreshold);
+              const colorStr = `rgb(${Math.round(cur.r)}, ${Math.round(cur.g)}, ${Math.round(cur.b)})`;
+              const opacity = targetOpacityForScore(score, matchThreshold);
 
-            drawBodySilhouette(ctx, tplSkeleton, cw, ch, {
-              color: colorStr,
-              opacity,
-              glow: true,
-              mode: shot,
-              dashed: false,
-            });
-          } else {
-            drawBodySilhouette(ctx, tplSkeleton, cw, ch, {
-              color: '#22D3EE',
-              opacity: 0.25,
-              glow: true,
-              mode: shot,
-              dashed: i > 0,
-            });
+              drawBodySilhouette(ctx, tplSkeleton, cw, ch, {
+                color: colorStr,
+                opacity,
+                glow: true,
+                mode: 'full',
+                dashed: false,
+              });
+            } else {
+              drawBodySilhouette(ctx, tplSkeleton, cw, ch, {
+                color: '#22D3EE',
+                opacity: 0.25,
+                glow: true,
+                mode: 'full',
+                dashed: i > 0,
+              });
+            }
           }
         }
       } else {
@@ -210,7 +212,7 @@ export function useRenderLoop({
         perPersonWorstJointsRef.current.length = 0;
       }
 
-      // Subtle amber face outline for 1.5s when backlit, drawn AFTER silhouettes.
+      // Subtle amber face outline for 1.5s when backlit.
       if (backlitUntilRef.current > now) {
         const boxes = faceBboxesRef.current;
         if (boxes.length > 0) {
@@ -231,51 +233,53 @@ export function useRenderLoop({
         }
       }
 
-      // Instant capture readiness pulse (~180ms) — no slow countdown ring wait.
+      // Instant capture readiness pulse (~150ms) in both modes; only draw ring in Full mode.
       const scores = perPersonScoresRef.current;
       const allMatched = scores.length > 0 && scores.every((s) => s >= matchThreshold);
       if (allMatched) {
-        ringProgressRef.current = Math.min(1, ringProgressRef.current + deltaMs / 180);
+        ringProgressRef.current = Math.min(1, ringProgressRef.current + deltaMs / 150);
       } else {
-        ringProgressRef.current = Math.max(0, ringProgressRef.current - deltaMs / 250);
+        ringProgressRef.current = Math.max(0, ringProgressRef.current - deltaMs / 200);
       }
 
-      const targetAlpha = scores.length > 0 ? 1 : 0;
-      if (ringAlpha < targetAlpha) {
-        ringAlpha = Math.min(1, ringAlpha + deltaMs / 200);
-      } else if (ringAlpha > targetAlpha) {
-        ringAlpha = Math.max(0, ringAlpha - deltaMs / 200);
-      }
-
-      if (ringAlpha > 0.005) {
-        const radius = Math.min(cw, ch) * 0.36;
-        const cx = cw * 0.5;
-        const cy = ch * 0.45;
-
-        ctx.save();
-        ctx.lineWidth = Math.max(3, Math.min(cw, ch) * 0.004);
-        ctx.lineCap = 'round';
-        ctx.globalAlpha = ringAlpha;
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.stroke();
-
-        if (ringProgressRef.current > 0) {
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(
-            cx,
-            cy,
-            radius,
-            -Math.PI * 0.5,
-            -Math.PI * 0.5 + ringProgressRef.current * Math.PI * 2,
-          );
-          ctx.stroke();
+      if (!isSelfie) {
+        const targetAlpha = scores.length > 0 ? 1 : 0;
+        if (ringAlpha < targetAlpha) {
+          ringAlpha = Math.min(1, ringAlpha + deltaMs / 200);
+        } else if (ringAlpha > targetAlpha) {
+          ringAlpha = Math.max(0, ringAlpha - deltaMs / 200);
         }
 
-        ctx.restore();
+        if (ringAlpha > 0.005) {
+          const radius = Math.min(cw, ch) * 0.36;
+          const cx = cw * 0.5;
+          const cy = ch * 0.45;
+
+          ctx.save();
+          ctx.lineWidth = Math.max(3, Math.min(cw, ch) * 0.004);
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = ringAlpha;
+
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (ringProgressRef.current > 0) {
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(
+              cx,
+              cy,
+              radius,
+              -Math.PI * 0.5,
+              -Math.PI * 0.5 + ringProgressRef.current * Math.PI * 2,
+            );
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        }
       }
     };
 

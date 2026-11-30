@@ -100,15 +100,17 @@ export function isExpressionSatisfied(
     case 'laugh':
       return face.smile >= 0.22 || face.jawOpen >= 0.16;
     case 'pout':
-      return face.pout >= 0.12;
+      return face.pout >= 0.10;
     case 'wink':
       return face.wink;
+    case 'surprise':
+      return face.jawOpen >= 0.15;
     case 'soft_gaze':
       return true;
   }
 }
 
-// Bilateral hand gesture detection: EITHER left (15/13) OR right (16/14) hand near face/head counts!
+// Bilateral hand/finger detection (wrists 15/16, pinky 17/18, index 19/20, thumb 21/22, elbows 13/14).
 export function isHandGestureSatisfied(
   observed: Landmark[] | undefined,
   face: FaceTelemetry | undefined,
@@ -119,37 +121,44 @@ export function isHandGestureSatisfied(
 
   const headX = face?.centerX ?? observed[0]?.x ?? 0.5;
   const headY = face?.centerY ?? observed[0]?.y ?? 0.4;
-  const lShoulderY = observed[11]?.y ?? 0.72;
-  const rShoulderY = observed[12]?.y ?? 0.72;
+  const lShoulderY = observed[11]?.y ?? 0.78;
+  const rShoulderY = observed[12]?.y ?? 0.78;
   const shoulderY = Math.min(lShoulderY, rShoulderY);
 
-  const checkHand = (wristIdx: number, elbowIdx: number): boolean => {
-    const w = observed[wristIdx];
-    const e = observed[elbowIdx];
-    if (w && (w.visibility ?? 0) > 0.35) {
-      const dHead = Math.hypot(w.x - headX, w.y - headY);
-      if (gesture === 'wave' || gesture === 'peace') {
-        return w.y < shoulderY + 0.12 && dHead < 0.55;
+  const leftHandIndices = [15, 17, 19, 21] as const;
+  const rightHandIndices = [16, 18, 20, 22] as const;
+
+  const checkSide = (indices: readonly number[], elbowIdx: number): boolean => {
+    for (let i = 0; i < indices.length; i++) {
+      const pt = observed[indices[i]];
+      if (!pt || (pt.visibility ?? 0) < 0.25) continue;
+
+      const dHead = Math.hypot(pt.x - headX, pt.y - headY);
+      if (gesture === 'collar') {
+        if (pt.y < shoulderY + 0.24 && dHead < 0.62) return true;
+      } else if (gesture === 'wave' || gesture === 'highfive' || gesture === 'peace') {
+        if (pt.y < shoulderY + 0.18 && dHead < 0.65) return true;
+      } else {
+        // hair, cover, cheek, chin, glasses, shade, shush, heart
+        if (pt.y < shoulderY + 0.20 && dHead < 0.54) return true;
       }
-      if (gesture === 'hair' || gesture === 'cover' || gesture === 'cheek' || gesture === 'chin') {
-        return w.y < shoulderY + 0.15 && dHead < 0.45;
-      }
-      return w.y < shoulderY + 0.15;
     }
-    // Fallback if wrist is slightly clipped or occluded behind hair/face: raised elbow suffices.
-    if (e && (e.visibility ?? 0) > 0.45) {
-      return e.y < shoulderY + 0.18;
+
+    const elbow = observed[elbowIdx];
+    if (elbow && (elbow.visibility ?? 0) > 0.45 && elbow.y < shoulderY + 0.18) {
+      return true;
     }
     return false;
   };
 
   if (gesture === 'heart') {
-    return checkHand(15, 13) || checkHand(16, 14);
+    return checkSide(leftHandIndices, 13) || checkSide(rightHandIndices, 14);
   }
 
-  return checkHand(15, 13) || checkHand(16, 14);
+  return checkSide(leftHandIndices, 13) || checkSide(rightHandIndices, 14);
 }
 
+// Selfie scoring: pure pose + expression matching (NO XY alignment penalty!).
 export function scoreFacePoseAndExpression(
   face: FaceTelemetry | undefined,
   template: PoseTemplate,
@@ -157,51 +166,56 @@ export function scoreFacePoseAndExpression(
 ): number {
   if (!face) return 0;
 
-  // Casual framing: generous 0.25 leeway from target centerX.
-  const dx = Math.abs(face.centerX - template.centerX);
-  const posScore = Math.max(0, Math.min(100, (1 - Math.max(0, dx - 0.08) / 0.28) * 100));
-
-  // Casual head tilt: 100 within +/-14 degrees so everyone's natural style works.
+  // Generous casual head tilt tolerance (+/-16 degrees).
   const tiltDelta = Math.abs(
     Math.abs(face.tiltDeg) - Math.abs(template.targetTiltDeg),
   );
   const tiltScore = Math.max(
     0,
-    Math.min(100, (1 - Math.max(0, tiltDelta - 14) / 22) * 100),
+    Math.min(100, (1 - Math.max(0, tiltDelta - 16) / 24) * 100),
   );
 
-  let exprScore = 95;
+  // Loose head yaw check for side-glance poses.
+  let yawScore = 100;
+  if (template.targetYawDir !== 'center') {
+    yawScore = Math.abs(face.yaw) >= 0.08 ? 100 : 75;
+  }
+
+  let exprScore = 96;
   switch (template.targetExpression) {
     case 'smile':
-      exprScore = Math.min(100, 55 + (face.smile / 0.18) * 45);
+      exprScore = Math.min(100, 50 + (face.smile / 0.18) * 50);
       break;
     case 'smirk':
-      exprScore = Math.min(100, 65 + (face.smile / 0.09) * 35);
+      exprScore = Math.min(100, 62 + (face.smile / 0.08) * 38);
       break;
     case 'laugh':
       exprScore = Math.min(
         100,
-        55 + Math.max(face.smile / 0.24, face.jawOpen / 0.18) * 45,
+        50 + Math.max(face.smile / 0.24, face.jawOpen / 0.18) * 50,
       );
       break;
     case 'pout':
-      exprScore = Math.min(100, 55 + (face.pout / 0.14) * 45);
+      exprScore = Math.min(100, 55 + (face.pout / 0.12) * 45);
       break;
     case 'wink':
-      exprScore = face.wink ? 100 : 50;
+      exprScore = face.wink ? 100 : 45;
+      break;
+    case 'surprise':
+      exprScore = Math.min(100, 50 + (face.jawOpen / 0.16) * 50);
       break;
     case 'soft_gaze':
-      exprScore = 96;
+      exprScore = 98;
       break;
   }
 
   if (template.requiresHand) {
     const handOk = isHandGestureSatisfied(observedPose, face, template.handGesture);
-    const handScore = handOk ? 100 : 40;
-    return Math.round(posScore * 0.25 + tiltScore * 0.15 + exprScore * 0.25 + handScore * 0.35);
+    const handScore = handOk ? 100 : 35;
+    return Math.round(tiltScore * 0.15 + yawScore * 0.10 + exprScore * 0.30 + handScore * 0.45);
   }
 
-  return Math.round(posScore * 0.35 + tiltScore * 0.25 + exprScore * 0.40);
+  return Math.round(tiltScore * 0.25 + yawScore * 0.15 + exprScore * 0.60);
 }
 
 export function scorePerson(
@@ -243,7 +257,6 @@ export function scoreSelfiePerson(
     return 0;
   }
 
-  // Score head (0, 7, 8) + shoulders (11, 12) casually so off-screen arms never block.
   let weightedSum = 0;
   let totalWeight = 0;
 
