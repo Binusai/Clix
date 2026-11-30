@@ -106,16 +106,16 @@ const MiniPoseCard = memo(function MiniPoseCard({
                   <line x1={lh.x} y1={lh.y} x2={rh.x} y2={rh.y} />
                 </>
               )}
-              {pose.framing !== 'face' && le && (
+              {pose.requiresHand && le && (
                 <line x1={ls.x} y1={ls.y} x2={le.x} y2={le.y} />
               )}
-              {pose.framing !== 'face' && re && (
+              {pose.requiresHand && re && (
                 <line x1={rs.x} y1={rs.y} x2={re.x} y2={re.y} />
               )}
-              {pose.framing !== 'face' && le && lw && (
+              {pose.requiresHand && le && lw && (
                 <line x1={le.x} y1={le.y} x2={lw.x} y2={lw.y} />
               )}
-              {pose.framing !== 'face' && re && rw && (
+              {pose.requiresHand && re && rw && (
                 <line x1={re.x} y1={re.y} x2={rw.x} y2={rw.y} />
               )}
               {shot === 'full' && lh && lk && (

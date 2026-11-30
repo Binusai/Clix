@@ -25,6 +25,12 @@ export type CueId =
   | 'tilt_left'
   | 'tilt_right'
   | 'hand_face'
+  | 'hand_hair'
+  | 'hand_cover'
+  | 'hand_cheek'
+  | 'hand_chin'
+  | 'hand_peace'
+  | 'hand_wave'
   | 'smile'
   | 'smirk'
   | 'soft_gaze'
@@ -62,6 +68,12 @@ const CUE_TEXT: Record<CueId, string> = {
   tilt_left: 'Tilt your head slightly left.',
   tilt_right: 'Tilt your head slightly right.',
   hand_face: 'Bring your hand up to match the pose.',
+  hand_hair: 'Tuck your hair gently behind your ear.',
+  hand_cover: 'Bring a hand lightly near half your face.',
+  hand_cheek: 'Rest a hand softly on your cheek.',
+  hand_chin: 'Rest your chin lightly on your hand.',
+  hand_peace: 'Show a peace sign near your cheek.',
+  hand_wave: 'Give a casual wave.',
   smile: 'Give a warm smile.',
   smirk: 'Give a subtle smirk.',
   soft_gaze: 'Soft relaxed gaze.',

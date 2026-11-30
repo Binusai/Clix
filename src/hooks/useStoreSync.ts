@@ -182,7 +182,7 @@ export function useStoreSync({
       }
 
       const currentShot = useAppStore.getState().shot;
-      const matchThreshold = currentShot === 'selfie' ? 75 : 85;
+      const matchThreshold = currentShot === 'selfie' ? 70 : 75;
 
       const next: PersonStatus[] = [];
       for (let i = 0; i < count; i++) {
@@ -281,6 +281,18 @@ export function useStoreSync({
         banner = 'Chin down a little';
       } else if (decision.cue === 'chin_up') {
         banner = 'Chin up a little';
+      } else if (decision.cue === 'hand_hair') {
+        banner = 'Tuck hair behind ear';
+      } else if (decision.cue === 'hand_cover') {
+        banner = 'Cover half face lightly';
+      } else if (decision.cue === 'hand_cheek') {
+        banner = 'Hand lightly on cheek';
+      } else if (decision.cue === 'hand_chin') {
+        banner = 'Rest chin on hand';
+      } else if (decision.cue === 'hand_peace') {
+        banner = 'Show peace sign';
+      } else if (decision.cue === 'hand_wave') {
+        banner = 'Casual wave';
       } else if (decision.cue === 'hand_face') {
         banner = 'Raise hand to match pose';
       } else if (decision.cue === 'come_closer') {

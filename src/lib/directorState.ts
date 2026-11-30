@@ -1,9 +1,9 @@
 import type { AppMode, PersonHint, PersonStatus, ShotType } from '../store/useAppStore';
-import { isExpressionSatisfied } from './alignment';
+import { isExpressionSatisfied, isHandGestureSatisfied } from './alignment';
 import type { FaceBbox, FaceTelemetry } from './facePipeline';
 import type { FramingKind } from './framingAnalyzer';
 import type { SmoothedPose } from './poseLandmarker';
-import type { ExpressionTarget, PoseTemplate } from './poseTemplates';
+import type { ExpressionTarget, HandGesture, PoseTemplate } from './poseTemplates';
 import type { CueId } from './voiceDirector';
 
 export interface DirectorMutableState {
@@ -53,7 +53,6 @@ const RESCUE_TIMEOUT_MS = 12000;
 const AUTO_FIRE_DEBOUNCE_MS = 2500;
 const SOLO_HYSTERESIS_MS = 10000;
 const MANUAL_OVERRIDE_WINDOW_MS = 30000;
-const NO_SMILE_PROMPT_MS = 2000;
 const BACKLIT_HOLD_MS = 2000;
 const BACKLIT_COOLDOWN_MS = 6000;
 
@@ -89,47 +88,23 @@ function expressionToCue(target: ExpressionTarget): CueId {
   }
 }
 
-function templateRaisesHand(template: PoseTemplate | null, personIdx: number): boolean {
-  const skel = template?.skeletons[personIdx];
-  if (!skel) return false;
-  const lS = skel[11];
-  const rS = skel[12];
-  const lW = skel[15];
-  const rW = skel[16];
-  const leftRaised = Boolean(lS && lW && lW.y < lS.y + 0.08);
-  const rightRaised = Boolean(rS && rW && rW.y < rS.y + 0.08);
-  return leftRaised || rightRaised;
-}
-
-function selfieJointCue(
-  worstJoint: number | undefined,
-  personIdx: number,
-  poses: SmoothedPose[],
-  template: PoseTemplate | null,
-): CueId {
-  if (worstJoint === 0) {
-    const obsNose = poses[personIdx]?.landmarks[0];
-    const tplNose = template?.skeletons[personIdx]?.[0];
-    if (obsNose && tplNose) {
-      return obsNose.y < tplNose.y ? 'chin_down' : 'chin_up';
-    }
-    return 'chin_down';
+function gestureToCue(gesture: HandGesture): CueId {
+  switch (gesture) {
+    case 'hair':
+      return 'hand_hair';
+    case 'cover':
+      return 'hand_cover';
+    case 'cheek':
+      return 'hand_cheek';
+    case 'chin':
+      return 'hand_chin';
+    case 'peace':
+      return 'hand_peace';
+    case 'wave':
+      return 'hand_wave';
+    default:
+      return 'hand_face';
   }
-  if (worstJoint === 7 || worstJoint === 8) {
-    const obsPt = poses[personIdx]?.landmarks[worstJoint];
-    const tplPt = template?.skeletons[personIdx]?.[worstJoint];
-    if (obsPt && tplPt) {
-      return obsPt.x < tplPt.x ? 'tilt_right' : 'tilt_left';
-    }
-    return 'tilt_left';
-  }
-  if (worstJoint !== undefined && worstJoint >= 13 && worstJoint <= 16) {
-    return templateRaisesHand(template, personIdx) ? 'hand_face' : 'turn_shoulder';
-  }
-  if (worstJoint === 11 || worstJoint === 12) {
-    return 'turn_shoulder';
-  }
-  return 'look_cam';
 }
 
 export function createDirectorState(): DirectorMutableState {
@@ -156,12 +131,10 @@ export function evaluateDirectorState({
   frameLum,
   faceLum,
   poses,
-  worstJoints,
   activeTemplate,
   isCapturing,
   mode,
   shot,
-  framing,
   autoFireEnabled,
   lastManualModeChangeAt,
   now,
@@ -191,7 +164,6 @@ export function evaluateDirectorState({
     state.soloReturnSince = null;
   }
 
-  // Check sustained backlit condition (faceLum < 0.5 * frameLum for 2 continuous seconds).
   let isBacklit = false;
   if (personCount > 0 && faceBboxes.length > 0 && frameLum > 0 && faceLum < 0.5 * frameLum) {
     if (state.backlitSince === null) {
@@ -244,7 +216,6 @@ export function evaluateDirectorState({
     return { cue: 'backlit', shouldAutoFire: false, isRescue: false, isBacklit: true, nextMode };
   }
 
-  // Treat missing face detections as eyesOpen = true so missed faces do not block capture.
   let allEyesOpen = true;
   for (let i = 0; i < Math.min(personCount, eyesOpen.length); i++) {
     if (eyesOpen[i] === false) {
@@ -253,8 +224,7 @@ export function evaluateDirectorState({
     }
   }
 
-  // Track continuous lack of smile when eyes are open.
-  if (allEyesOpen && faceBboxes.length > 0 && maxSmile < 0.25) {
+  if (allEyesOpen && faceBboxes.length > 0 && maxSmile < 0.16) {
     if (state.noSmileSince === null) {
       state.noSmileSince = now;
     }
@@ -263,17 +233,24 @@ export function evaluateDirectorState({
   }
 
   const face0 = faceTelemetry[0];
+  const pose0 = poses[0]?.landmarks;
   const exprSatisfied =
-    framing !== 'face' ||
+    !activeTemplate || isExpressionSatisfied(face0, activeTemplate.targetExpression);
+  const handSatisfied =
     !activeTemplate ||
-    isExpressionSatisfied(face0, activeTemplate.targetExpression);
+    !activeTemplate.requiresHand ||
+    isHandGestureSatisfied(pose0, face0, activeTemplate.handGesture);
 
-  // c. Ring complete + eyes open + expression satisfied + autoFireEnabled -> auto-fire.
+  const allMatched = perPersonStatus.every((p) => p.state === 'matched');
+
+  // Instant auto-fire once aligned + eyes open + target expression/gesture satisfied (no slow timer).
   if (
     autoFireEnabled &&
-    ringProgress >= 0.95 &&
+    allMatched &&
+    ringProgress >= 0.5 &&
     allEyesOpen &&
     exprSatisfied &&
+    handSatisfied &&
     !isCapturing &&
     now - state.lastAutoFireAt >= AUTO_FIRE_DEBOUNCE_MS
   ) {
@@ -282,26 +259,40 @@ export function evaluateDirectorState({
     return { cue: null, shouldAutoFire: true, isRescue: false, isBacklit: false, nextMode };
   }
 
-  // Face-only framing: focus purely on head position, head tilt degrees, and facial expression.
-  if (framing === 'face' && activeTemplate && face0) {
-    const dx = face0.centerX - activeTemplate.centerX;
-    if (Math.abs(dx) > 0.14) {
-      const cue = dx > 0 ? 'shift_left' : 'shift_right';
-      return { cue, shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
-    }
-
-    const tiltDiff = activeTemplate.targetTiltDeg - face0.tiltDeg;
-    if (Math.abs(tiltDiff) > 6) {
-      const deg = Math.round(Math.abs(tiltDiff));
-      const dir = tiltDiff > 0 ? 'right' : 'left';
+  // Selfie coaching: loose, natural, bilateral.
+  if (shot === 'selfie' && activeTemplate) {
+    if (activeTemplate.requiresHand && !handSatisfied) {
       return {
-        cue: tiltDiff > 0 ? 'tilt_right' : 'tilt_left',
-        cueText: `Tilt head ${deg} degrees ${dir}.`,
+        cue: gestureToCue(activeTemplate.handGesture),
         shouldAutoFire: false,
         isRescue: false,
         isBacklit: false,
         nextMode,
       };
+    }
+
+    if (face0) {
+      const dx = face0.centerX - activeTemplate.centerX;
+      if (Math.abs(dx) > 0.24) {
+        return {
+          cue: dx > 0 ? 'shift_left' : 'shift_right',
+          shouldAutoFire: false,
+          isRescue: false,
+          isBacklit: false,
+          nextMode,
+        };
+      }
+
+      const tiltDiff = Math.abs(face0.tiltDeg) - Math.abs(activeTemplate.targetTiltDeg);
+      if (Math.abs(tiltDiff) > 16) {
+        return {
+          cue: face0.tiltDeg < activeTemplate.targetTiltDeg ? 'tilt_right' : 'tilt_left',
+          shouldAutoFire: false,
+          isRescue: false,
+          isBacklit: false,
+          nextMode,
+        };
+      }
     }
 
     if (!allEyesOpen && activeTemplate.targetExpression !== 'wink') {
@@ -318,9 +309,8 @@ export function evaluateDirectorState({
       };
     }
 
-    state.alignedToggle = !state.alignedToggle;
     return {
-      cue: state.alignedToggle ? 'aligned' : 'aligned2',
+      cue: 'aligned',
       shouldAutoFire: false,
       isRescue: false,
       isBacklit: false,
@@ -328,58 +318,12 @@ export function evaluateDirectorState({
     };
   }
 
-  // h. Rescue mode after 12s without alignment.
-  const allMatched = perPersonStatus.every((p) => p.state === 'matched');
+  // Full-body rescue & coaching.
   if (!allMatched && now - state.enteredAt > RESCUE_TIMEOUT_MS) {
     state.enteredAt = now;
     return { cue: 'rescue', shouldAutoFire: false, isRescue: true, isBacklit: false, nextMode };
   }
 
-  // Selfie half-body cues.
-  if (shot === 'selfie') {
-    for (let i = 0; i < faceBboxes.length; i++) {
-      const box = faceBboxes[i];
-      const h = box.maxY - box.minY;
-      if (h < 0.12) {
-        return { cue: 'come_closer', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
-      }
-      if (h > 0.72 || box.minX <= 0.01 || box.maxX >= 0.99 || box.minY <= 0.01 || box.maxY >= 0.99) {
-        return { cue: 'step_back', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
-      }
-    }
-
-    if (!allEyesOpen) {
-      return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
-    }
-
-    if (!allMatched) {
-      const targetIdx = perPersonStatus.findIndex((p) => p.state !== 'matched');
-      const idx = targetIdx >= 0 ? targetIdx : 0;
-      const cue = selfieJointCue(
-        worstJoints[idx]?.[0],
-        idx,
-        poses,
-        activeTemplate,
-      );
-      return { cue, shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
-    }
-
-    if (state.noSmileSince !== null && now - state.noSmileSince >= NO_SMILE_PROMPT_MS) {
-      state.noSmileSince = now;
-      return { cue: 'smile', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
-    }
-
-    state.alignedToggle = !state.alignedToggle;
-    return {
-      cue: state.alignedToggle ? 'aligned' : 'aligned2',
-      shouldAutoFire: false,
-      isRescue: false,
-      isBacklit: false,
-      nextMode,
-    };
-  }
-
-  // Full-body / sitting cues.
   const lowPerson = perPersonStatus.find((p) => p.score < 60);
   if (lowPerson) {
     return {
@@ -391,7 +335,7 @@ export function evaluateDirectorState({
     };
   }
 
-  const adjustPerson = perPersonStatus.find((p) => p.score < 85);
+  const adjustPerson = perPersonStatus.find((p) => p.score < 75);
   if (adjustPerson) {
     return {
       cue: hintToCue(adjustPerson.hint),
@@ -406,9 +350,8 @@ export function evaluateDirectorState({
     return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
   }
 
-  state.alignedToggle = !state.alignedToggle;
   return {
-    cue: state.alignedToggle ? 'aligned' : 'aligned2',
+    cue: 'aligned',
     shouldAutoFire: false,
     isRescue: false,
     isBacklit: false,

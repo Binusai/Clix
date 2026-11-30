@@ -1,6 +1,6 @@
 import type { Landmark } from '@mediapipe/tasks-vision';
 import type { FaceBbox, FaceTelemetry } from './facePipeline';
-import type { ExpressionTarget, PoseTemplate, TemplatePoint } from './poseTemplates';
+import type { ExpressionTarget, HandGesture, PoseTemplate, TemplatePoint } from './poseTemplates';
 
 // 12 core body joints: shoulders, elbows, wrists, hips, knees, ankles.
 export const CORE_JOINT_INDICES = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28] as const;
@@ -8,10 +8,9 @@ export const CORE_JOINT_INDICES = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 2
 // 9 selfie upper-body joints: nose, ears, shoulders, elbows, wrists.
 export const SELFIE_JOINT_INDICES = [0, 7, 8, 11, 12, 13, 14, 15, 16] as const;
 
-const MAX_DISTANCE = 0.25;
-const SELFIE_HEAD_MAX_DISTANCE = 0.30;
+const MAX_DISTANCE = 0.34;
+const SELFIE_HEAD_MAX_DISTANCE = 0.42;
 
-// Reusable scratch buffers to avoid per-frame allocations in the hot path.
 const obsNormX = new Float32Array(33);
 const obsNormY = new Float32Array(33);
 const obsValid = new Uint8Array(33);
@@ -88,10 +87,121 @@ function normalizeSelfieLandmarks(
   return true;
 }
 
-function selfieJointWeight(idx: number): number {
-  if (idx === 0 || idx === 7 || idx === 8) return 3;
-  if (idx === 13 || idx === 14 || idx === 15 || idx === 16) return 2;
-  return 1;
+export function isExpressionSatisfied(
+  face: FaceTelemetry | undefined,
+  target: ExpressionTarget,
+): boolean {
+  if (!face) return true;
+  switch (target) {
+    case 'smile':
+      return face.smile >= 0.16;
+    case 'smirk':
+      return face.smile >= 0.07;
+    case 'laugh':
+      return face.smile >= 0.22 || face.jawOpen >= 0.16;
+    case 'pout':
+      return face.pout >= 0.12;
+    case 'wink':
+      return face.wink;
+    case 'soft_gaze':
+      return true;
+  }
+}
+
+// Bilateral hand gesture detection: EITHER left (15/13) OR right (16/14) hand near face/head counts!
+export function isHandGestureSatisfied(
+  observed: Landmark[] | undefined,
+  face: FaceTelemetry | undefined,
+  gesture: HandGesture,
+): boolean {
+  if (gesture === 'none') return true;
+  if (!observed) return false;
+
+  const headX = face?.centerX ?? observed[0]?.x ?? 0.5;
+  const headY = face?.centerY ?? observed[0]?.y ?? 0.4;
+  const lShoulderY = observed[11]?.y ?? 0.72;
+  const rShoulderY = observed[12]?.y ?? 0.72;
+  const shoulderY = Math.min(lShoulderY, rShoulderY);
+
+  const checkHand = (wristIdx: number, elbowIdx: number): boolean => {
+    const w = observed[wristIdx];
+    const e = observed[elbowIdx];
+    if (w && (w.visibility ?? 0) > 0.35) {
+      const dHead = Math.hypot(w.x - headX, w.y - headY);
+      if (gesture === 'wave' || gesture === 'peace') {
+        return w.y < shoulderY + 0.12 && dHead < 0.55;
+      }
+      if (gesture === 'hair' || gesture === 'cover' || gesture === 'cheek' || gesture === 'chin') {
+        return w.y < shoulderY + 0.15 && dHead < 0.45;
+      }
+      return w.y < shoulderY + 0.15;
+    }
+    // Fallback if wrist is slightly clipped or occluded behind hair/face: raised elbow suffices.
+    if (e && (e.visibility ?? 0) > 0.45) {
+      return e.y < shoulderY + 0.18;
+    }
+    return false;
+  };
+
+  if (gesture === 'heart') {
+    return checkHand(15, 13) || checkHand(16, 14);
+  }
+
+  return checkHand(15, 13) || checkHand(16, 14);
+}
+
+export function scoreFacePoseAndExpression(
+  face: FaceTelemetry | undefined,
+  template: PoseTemplate,
+  observedPose?: Landmark[],
+): number {
+  if (!face) return 0;
+
+  // Casual framing: generous 0.25 leeway from target centerX.
+  const dx = Math.abs(face.centerX - template.centerX);
+  const posScore = Math.max(0, Math.min(100, (1 - Math.max(0, dx - 0.08) / 0.28) * 100));
+
+  // Casual head tilt: 100 within +/-14 degrees so everyone's natural style works.
+  const tiltDelta = Math.abs(
+    Math.abs(face.tiltDeg) - Math.abs(template.targetTiltDeg),
+  );
+  const tiltScore = Math.max(
+    0,
+    Math.min(100, (1 - Math.max(0, tiltDelta - 14) / 22) * 100),
+  );
+
+  let exprScore = 95;
+  switch (template.targetExpression) {
+    case 'smile':
+      exprScore = Math.min(100, 55 + (face.smile / 0.18) * 45);
+      break;
+    case 'smirk':
+      exprScore = Math.min(100, 65 + (face.smile / 0.09) * 35);
+      break;
+    case 'laugh':
+      exprScore = Math.min(
+        100,
+        55 + Math.max(face.smile / 0.24, face.jawOpen / 0.18) * 45,
+      );
+      break;
+    case 'pout':
+      exprScore = Math.min(100, 55 + (face.pout / 0.14) * 45);
+      break;
+    case 'wink':
+      exprScore = face.wink ? 100 : 50;
+      break;
+    case 'soft_gaze':
+      exprScore = 96;
+      break;
+  }
+
+  if (template.requiresHand) {
+    const handOk = isHandGestureSatisfied(observedPose, face, template.handGesture);
+    const handScore = handOk ? 100 : 40;
+    return Math.round(posScore * 0.25 + tiltScore * 0.15 + exprScore * 0.25 + handScore * 0.35);
+  }
+
+  return Math.round(posScore * 0.35 + tiltScore * 0.25 + exprScore * 0.40);
 }
 
 export function scorePerson(
@@ -122,101 +232,6 @@ export function scorePerson(
   return Math.round(totalScore / count);
 }
 
-function isTemplateHandRaised(
-  template: Array<TemplatePoint | undefined>,
-  wristIdx: number,
-  shoulderIdx: number,
-): boolean {
-  const wrist = template[wristIdx];
-  const shoulder = template[shoulderIdx];
-  if (!wrist || !shoulder) return false;
-  return wrist.y < shoulder.y + 0.08;
-}
-
-function isArmJointScorable(
-  idx: number,
-  observed: Landmark[],
-  template: Array<TemplatePoint | undefined>,
-): boolean {
-  if (idx !== 13 && idx !== 14 && idx !== 15 && idx !== 16) return true;
-  const isLeft = idx === 13 || idx === 15;
-  const wristIdx = isLeft ? 15 : 16;
-  const shoulderIdx = isLeft ? 11 : 12;
-  if (isTemplateHandRaised(template, wristIdx, shoulderIdx)) {
-    return true;
-  }
-  const obs = observed[idx];
-  if (!obs) return false;
-  return (
-    (obs.visibility ?? 0) > 0.55 &&
-    obs.x > 0.03 &&
-    obs.x < 0.97 &&
-    obs.y > 0.03 &&
-    obs.y < 0.96
-  );
-}
-
-export function isExpressionSatisfied(
-  face: FaceTelemetry | undefined,
-  target: ExpressionTarget,
-): boolean {
-  if (!face) return true;
-  switch (target) {
-    case 'smile':
-      return face.smile >= 0.25;
-    case 'smirk':
-      return face.smile >= 0.12;
-    case 'laugh':
-      return face.smile >= 0.30 || face.jawOpen >= 0.22;
-    case 'pout':
-      return face.pout >= 0.18;
-    case 'wink':
-      return face.wink;
-    case 'soft_gaze':
-      return face.smile < 0.40 && face.jawOpen < 0.25;
-  }
-}
-
-export function scoreFacePoseAndExpression(
-  face: FaceTelemetry | undefined,
-  template: PoseTemplate,
-): number {
-  if (!face) return 0;
-
-  const dx = Math.abs(face.centerX - template.centerX);
-  const posScore = Math.max(0, Math.min(100, (1 - dx / 0.28) * 100));
-
-  const tiltDelta = Math.abs(face.tiltDeg - template.targetTiltDeg);
-  const tiltScore = Math.max(0, Math.min(100, (1 - Math.max(0, tiltDelta - 4) / 22) * 100));
-
-  let exprScore = 60;
-  switch (template.targetExpression) {
-    case 'smile':
-      exprScore = Math.min(100, (face.smile / 0.28) * 100);
-      break;
-    case 'smirk':
-      exprScore = Math.min(100, (face.smile / 0.14) * 100);
-      break;
-    case 'laugh':
-      exprScore = Math.min(
-        100,
-        Math.max(face.smile / 0.32, face.jawOpen / 0.24) * 100,
-      );
-      break;
-    case 'pout':
-      exprScore = Math.min(100, (face.pout / 0.20) * 100);
-      break;
-    case 'wink':
-      exprScore = face.wink ? 100 : 45;
-      break;
-    case 'soft_gaze':
-      exprScore = face.smile < 0.38 ? 96 : 68;
-      break;
-  }
-
-  return Math.round(posScore * 0.30 + tiltScore * 0.35 + exprScore * 0.35);
-}
-
 export function scoreSelfiePerson(
   observed: Landmark[],
   template: Array<TemplatePoint | undefined>,
@@ -228,18 +243,20 @@ export function scoreSelfiePerson(
     return 0;
   }
 
+  // Score head (0, 7, 8) + shoulders (11, 12) casually so off-screen arms never block.
   let weightedSum = 0;
   let totalWeight = 0;
 
-  for (let i = 0; i < SELFIE_JOINT_INDICES.length; i++) {
-    const idx = SELFIE_JOINT_INDICES[i];
+  const headAndShoulders = [0, 7, 8, 11, 12] as const;
+  for (let i = 0; i < headAndShoulders.length; i++) {
+    const idx = headAndShoulders[i];
     if (!obsValid[idx] || !tplValid[idx]) continue;
-    if (!isArmJointScorable(idx, observed, template)) continue;
-
-    const w = selfieJointWeight(idx);
-    const maxD = w === 3 ? SELFIE_HEAD_MAX_DISTANCE : MAX_DISTANCE;
+    const w = idx <= 8 ? 3 : 1;
     const d = Math.hypot(obsNormX[idx] - tplNormX[idx], obsNormY[idx] - tplNormY[idx]);
-    const jointScore = Math.max(0, Math.min(100, (1 - d / maxD) * 100));
+    const jointScore = Math.max(
+      0,
+      Math.min(100, (1 - d / SELFIE_HEAD_MAX_DISTANCE) * 100),
+    );
     weightedSum += jointScore * w;
     totalWeight += w;
   }
@@ -287,20 +304,20 @@ export function scoreSelfieComposition(
     faceH = 0.25;
   }
 
-  const faceX = Math.max(0, Math.min(100, (1 - Math.abs(cx - 0.5) / 0.35) * 100));
+  const faceX = Math.max(0, Math.min(100, (1 - Math.abs(cx - 0.5) / 0.42) * 100));
 
   let faceY = 100;
   if (cy < 0.38) {
-    faceY = Math.max(0, Math.min(100, ((cy - 0.15) / 0.23) * 100));
+    faceY = Math.max(0, Math.min(100, ((cy - 0.12) / 0.26) * 100));
   } else {
-    faceY = Math.max(0, Math.min(100, ((0.75 - cy) / 0.37) * 100));
+    faceY = Math.max(0, Math.min(100, ((0.78 - cy) / 0.40) * 100));
   }
 
   let faceSize = 100;
-  if (faceH < 0.25) {
-    faceSize = Math.max(0, Math.min(100, ((faceH - 0.10) / 0.15) * 100));
-  } else if (faceH > 0.45) {
-    faceSize = Math.max(0, Math.min(100, ((0.65 - faceH) / 0.20) * 100));
+  if (faceH < 0.22) {
+    faceSize = Math.max(0, Math.min(100, ((faceH - 0.08) / 0.14) * 100));
+  } else if (faceH > 0.50) {
+    faceSize = Math.max(0, Math.min(100, ((0.72 - faceH) / 0.22) * 100));
   }
 
   return Math.round(faceX * 0.25 + faceY * 0.25 + faceSize * 0.30 + notCropped * 0.20);
@@ -368,10 +385,10 @@ export function fillSelfieWorstJoints(
   }
 
   let n = 0;
-  for (let i = 0; i < SELFIE_JOINT_INDICES.length; i++) {
-    const idx = SELFIE_JOINT_INDICES[i];
+  const headAndShoulders = [0, 7, 8, 11, 12] as const;
+  for (let i = 0; i < headAndShoulders.length; i++) {
+    const idx = headAndShoulders[i];
     if (!obsValid[idx] || !tplValid[idx]) continue;
-    if (!isArmJointScorable(idx, observed, template)) continue;
 
     scratchIndices[n] = idx;
     scratchDistances[n] = Math.hypot(obsNormX[idx] - tplNormX[idx], obsNormY[idx] - tplNormY[idx]);

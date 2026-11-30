@@ -4,7 +4,6 @@ import {
   fillWorstJoints,
   scoreFacePoseAndExpression,
   scorePerson,
-  scoreSelfiePerson,
 } from '../lib/alignment';
 import type { FaceBbox, FaceTelemetry } from '../lib/facePipeline';
 import type { SmoothedPose } from '../lib/poseLandmarker';
@@ -130,9 +129,9 @@ export function useRenderLoop({
       const ch = canvas.height;
       ctx.clearRect(0, 0, cw, ch);
 
-      const { shot, framing } = useAppStore.getState();
+      const { shot } = useAppStore.getState();
       const isSelfie = shot === 'selfie';
-      const matchThreshold = isSelfie ? 75 : 85;
+      const matchThreshold = isSelfie ? 70 : 75;
       const colorStep = Math.min(1, deltaMs / 150);
 
       const poses = poseLandmarksRef.current;
@@ -150,28 +149,26 @@ export function useRenderLoop({
           const tplSkeleton = template.skeletons[i];
           if (!tplSkeleton) continue;
 
-          if (framing === 'face' || !observed) {
+          if (isSelfie) {
             perPersonScoresRef.current[i] = scoreFacePoseAndExpression(
               faces[i] ?? faces[0],
               template,
+              observed,
             );
             if (!perPersonWorstJointsRef.current[i]) {
               perPersonWorstJointsRef.current[i] = [];
             }
-            perPersonWorstJointsRef.current[i].length = 0;
-          } else {
-            perPersonScoresRef.current[i] = isSelfie
-              ? scoreSelfiePerson(observed, tplSkeleton)
-              : scorePerson(observed, tplSkeleton);
-
+            if (observed) {
+              fillSelfieWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
+            } else {
+              perPersonWorstJointsRef.current[i].length = 0;
+            }
+          } else if (observed) {
+            perPersonScoresRef.current[i] = scorePerson(observed, tplSkeleton);
             if (!perPersonWorstJointsRef.current[i]) {
               perPersonWorstJointsRef.current[i] = [];
             }
-            if (isSelfie) {
-              fillSelfieWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
-            } else {
-              fillWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
-            }
+            fillWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
           }
         }
 
@@ -234,13 +231,13 @@ export function useRenderLoop({
         }
       }
 
-      // Capture ring update & draw.
+      // Instant capture readiness pulse (~180ms) — no slow countdown ring wait.
       const scores = perPersonScoresRef.current;
       const allMatched = scores.length > 0 && scores.every((s) => s >= matchThreshold);
       if (allMatched) {
-        ringProgressRef.current = Math.min(1, ringProgressRef.current + deltaMs / 1500);
+        ringProgressRef.current = Math.min(1, ringProgressRef.current + deltaMs / 180);
       } else {
-        ringProgressRef.current = Math.max(0, ringProgressRef.current - deltaMs / 500);
+        ringProgressRef.current = Math.max(0, ringProgressRef.current - deltaMs / 250);
       }
 
       const targetAlpha = scores.length > 0 ? 1 : 0;

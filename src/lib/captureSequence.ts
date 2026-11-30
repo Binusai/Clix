@@ -324,7 +324,6 @@ export class CaptureController {
   private lastBitmap: ImageBitmap | null = null;
   private finishTimer: number | null = null;
   private scorecardTimer: number | null = null;
-  private burstTimers: number[] = [];
   private disposed = false;
 
   private revokeNonGalleryUrls(): void {
@@ -353,13 +352,6 @@ export class CaptureController {
         seen.add(url);
       }
     }
-  }
-
-  private waitMs(ms: number): Promise<void> {
-    return new Promise((resolve) => {
-      const id = window.setTimeout(resolve, ms);
-      this.burstTimers.push(id);
-    });
   }
 
   private async sampleBurstFrame(
@@ -406,47 +398,20 @@ export class CaptureController {
       voiceDirector.speak('capturing');
     }
 
-    const samples: BurstSample[] = [];
-
     try {
-      samples.push(await this.sampleBurstFrame(video, refs));
-      await this.waitMs(350);
-      if (this.disposed) return;
-      samples.push(await this.sampleBurstFrame(video, refs));
-      await this.waitMs(350);
-      if (this.disposed) return;
-      samples.push(await this.sampleBurstFrame(video, refs));
-
-      const maxSharpness = Math.max(1, ...samples.map((s) => s.sharpness));
-      let bestIdx = 0;
-      let bestComposite = -1;
-      const eyesOpenSamples = samples.some((s) => s.allEyesOpen);
-
-      for (let i = 0; i < samples.length; i++) {
-        const s = samples[i];
-        if (eyesOpenSamples && !s.allEyesOpen) continue;
-        const sharpNorm = (s.sharpness / maxSharpness) * 100;
-        const composite = s.poseMean * 0.6 + sharpNorm * 0.4;
-        if (composite > bestComposite) {
-          bestComposite = composite;
-          bestIdx = i;
-        }
-      }
-
-      const best = samples[bestIdx];
-      for (let i = 0; i < samples.length; i++) {
-        if (i !== bestIdx) {
-          samples[i].bitmap.close();
-        }
+      const sample = await this.sampleBurstFrame(video, refs);
+      if (this.disposed) {
+        sample.bitmap.close();
+        return;
       }
 
       if (this.lastBitmap) {
         this.lastBitmap.close();
       }
-      this.lastBitmap = best.bitmap;
+      this.lastBitmap = sample.bitmap;
 
       const { canvas: correctedCanvas, frameLum, faceLum } =
-        applyPerFaceTonalCorrection(best.bitmap, best.faceBboxes);
+        applyPerFaceTonalCorrection(sample.bitmap, sample.faceBboxes);
 
       const shot = useAppStore.getState().shot;
       const midZoom = shot === 'selfie' ? 1.3 : 1.4;
@@ -454,12 +419,12 @@ export class CaptureController {
 
       const midCenter =
         shot === 'selfie'
-          ? getAverageFaceOrShoulderCenter(best.faceCenters, best.poses)
-          : getMidCropCenter(best.poses);
+          ? getAverageFaceOrShoulderCenter(sample.faceCenters, sample.poses)
+          : getMidCropCenter(sample.poses);
       const closeCenter =
         shot === 'selfie'
-          ? getLargestFaceOrNoseCenter(best.faceBboxes, best.faceCenters, best.poses)
-          : getCloseCropCenter(best.faceCenters, best.poses);
+          ? getLargestFaceOrNoseCenter(sample.faceBboxes, sample.faceCenters, sample.poses)
+          : getCloseCropCenter(sample.faceCenters, sample.poses);
 
       const [shot1, shot2, shot3] = await Promise.all([
         encodeCropToBlobUrl(correctedCanvas, 1.0, { x: 0.5, y: 0.5 }),
@@ -485,18 +450,16 @@ export class CaptureController {
 
       const scorecard = computeScorecard({
         shot,
-        frameWidth: best.bitmap.width,
-        frameHeight: best.bitmap.height,
-        poses: best.poses,
-        perPersonScores: best.perPersonScores,
-        faceBboxes: best.faceBboxes,
-        eyesOpen: best.eyesOpen,
-        maxSmile: best.maxSmile,
+        frameWidth: sample.bitmap.width,
+        frameHeight: sample.bitmap.height,
+        poses: sample.poses,
+        perPersonScores: sample.perPersonScores,
+        faceBboxes: sample.faceBboxes,
+        eyesOpen: sample.eyesOpen,
+        maxSmile: sample.maxSmile,
         faceLuminance: faceLum,
       });
-      const reason = `Chose frame ${bestIdx + 1} of 3 — ${
-        best.allEyesOpen ? 'eyes open, sharpest' : 'best alignment'
-      }`;
+      const reason = sample.allEyesOpen ? 'Instant capture — eyes open' : 'Instant capture';
       const commentary = pickCommentary(
         scorecard,
         shot === 'selfie' ? 'none' : refs.anchorRef.current,
@@ -518,19 +481,12 @@ export class CaptureController {
         }, 2350);
       }, 320);
     } catch {
-      for (const s of samples) {
-        s.bitmap.close();
-      }
       useAppStore.getState().setIsCapturing(false);
     }
   }
 
   dispose(): void {
     this.disposed = true;
-    for (const id of this.burstTimers) {
-      window.clearTimeout(id);
-    }
-    this.burstTimers = [];
     if (this.finishTimer !== null) {
       window.clearTimeout(this.finishTimer);
       this.finishTimer = null;
