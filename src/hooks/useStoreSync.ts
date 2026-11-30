@@ -9,6 +9,7 @@ import type { FaceBbox, FaceTelemetry } from '../lib/facePipeline';
 import { analyzeFraming, type FramingKind } from '../lib/framingAnalyzer';
 import type { SmoothedPose } from '../lib/poseLandmarker';
 import type { PoseTemplate } from '../lib/poseTemplates';
+import type { DetectedSceneInfo } from '../lib/sceneDetector';
 import { detectShot } from '../lib/shotDetector';
 import { alignChime } from '../lib/sound';
 import { voiceDirector } from '../lib/voiceDirector';
@@ -38,6 +39,7 @@ interface UseStoreSyncOptions {
   eyesOpenRef: MutableRefObject<boolean[]>;
   faceBboxesRef: MutableRefObject<FaceBbox[]>;
   faceTelemetryRef: MutableRefObject<FaceTelemetry[]>;
+  detectedSceneRef: MutableRefObject<DetectedSceneInfo>;
   maxSmileRef: MutableRefObject<number>;
   onAutoFire: () => void;
 }
@@ -78,6 +80,7 @@ export function useStoreSync({
   eyesOpenRef,
   faceBboxesRef,
   faceTelemetryRef,
+  detectedSceneRef,
   maxSmileRef,
   onAutoFire,
 }: UseStoreSyncOptions): void {
@@ -182,7 +185,17 @@ export function useStoreSync({
       }
 
       const currentShot = useAppStore.getState().shot;
-      const matchThreshold = currentShot === 'selfie' ? 70 : 75;
+      const matchThreshold = currentShot === 'selfie' ? 70 : 74;
+
+      const latestScene = detectedSceneRef.current;
+      const prevScene = store.detectedScene;
+      if (
+        latestScene.prop !== prevScene.prop ||
+        latestScene.environment !== prevScene.environment ||
+        latestScene.label !== prevScene.label
+      ) {
+        store.setDetectedScene(latestScene);
+      }
 
       const next: PersonStatus[] = [];
       for (let i = 0; i < count; i++) {
@@ -350,6 +363,7 @@ export function useStoreSync({
     eyesOpenRef,
     faceBboxesRef,
     faceTelemetryRef,
+    detectedSceneRef,
     maxSmileRef,
     onAutoFire,
   ]);

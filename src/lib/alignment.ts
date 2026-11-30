@@ -131,21 +131,21 @@ export function isHandGestureSatisfied(
   const checkSide = (indices: readonly number[], elbowIdx: number): boolean => {
     for (let i = 0; i < indices.length; i++) {
       const pt = observed[indices[i]];
-      if (!pt || (pt.visibility ?? 0) < 0.25) continue;
+      if (!pt || (pt.visibility ?? 0) < 0.12) continue;
 
       const dHead = Math.hypot(pt.x - headX, pt.y - headY);
       if (gesture === 'collar') {
-        if (pt.y < shoulderY + 0.24 && dHead < 0.62) return true;
+        if ((pt.y < shoulderY + 0.28 || pt.y < 0.78) && dHead < 0.68) return true;
       } else if (gesture === 'wave' || gesture === 'highfive' || gesture === 'peace') {
-        if (pt.y < shoulderY + 0.18 && dHead < 0.65) return true;
+        if ((pt.y < shoulderY + 0.22 || pt.y < 0.72) && dHead < 0.72) return true;
       } else {
         // hair, cover, cheek, chin, glasses, shade, shush, heart
-        if (pt.y < shoulderY + 0.20 && dHead < 0.54) return true;
+        if ((pt.y < shoulderY + 0.24 || pt.y < 0.72) && dHead < 0.60) return true;
       }
     }
 
     const elbow = observed[elbowIdx];
-    if (elbow && (elbow.visibility ?? 0) > 0.45 && elbow.y < shoulderY + 0.18) {
+    if (elbow && (elbow.visibility ?? 0) > 0.30 && (elbow.y < shoulderY + 0.22 || elbow.y < 0.78)) {
       return true;
     }
     return false;
@@ -216,6 +216,36 @@ export function scoreFacePoseAndExpression(
   }
 
   return Math.round(tiltScore * 0.25 + yawScore * 0.15 + exprScore * 0.60);
+}
+
+// Natural Back-Camera matching: checks group count, stance/gesture, and face expression when close.
+export function scoreFullPoseMatch(
+  observed: Landmark[] | undefined,
+  face: FaceTelemetry | undefined,
+  template: PoseTemplate,
+  trackedCount: number,
+): number {
+  const required = template.people >= 6 ? 5 : template.people;
+  if (trackedCount === 0) return 0;
+
+  if (trackedCount < required) {
+    return Math.min(62, Math.round((trackedCount / required) * 65));
+  }
+
+  let stanceScore = 88;
+  if (template.requiresHand && observed) {
+    stanceScore = isHandGestureSatisfied(observed, face, template.handGesture) ? 98 : 48;
+  } else if (observed && observed[11] && observed[12]) {
+    stanceScore = 92;
+  }
+
+  // Only enforce facial expression in full-body if a face is clearly resolved; far shots pass expression cleanly.
+  let exprScore = 92;
+  if (face) {
+    exprScore = isExpressionSatisfied(face, template.targetExpression) ? 98 : 74;
+  }
+
+  return Math.round(stanceScore * 0.60 + exprScore * 0.40);
 }
 
 export function scorePerson(

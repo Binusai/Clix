@@ -1,7 +1,12 @@
-import type { PoseVibe } from '../store/useAppStore';
+import type {
+  AutoSubFilter,
+  FriendsGroupSize,
+  PoseVibe,
+} from '../store/useAppStore';
 import type { FramingKind } from './framingAnalyzer';
+import type { DetectedProp, DetectedSceneInfo } from './sceneDetector';
 
-export type AnchorType = 'bike' | 'arch' | 'tree' | 'bench' | 'none';
+export type AnchorType = 'bike' | 'arch' | 'tree' | 'bench' | 'car' | 'mountain' | 'none';
 export type ExpressionTarget =
   | 'smile'
   | 'smirk'
@@ -35,7 +40,7 @@ export interface PoseTemplate {
   id: string;
   label: string;
   anchor: AnchorType;
-  people: 1 | 2 | 3;
+  people: number;
   vibe: PoseVibe;
   framing: FramingKind;
   targetTiltDeg: number;
@@ -184,9 +189,8 @@ function makeSelfiePose(
   label: string,
   vibe: PoseVibe,
   opts: {
-    people?: 1 | 2;
+    people?: number;
     cx1?: number;
-    cx2?: number;
     tiltDeg?: number;
     yaw?: 'center' | 'left' | 'right';
     expression: ExpressionTarget;
@@ -200,9 +204,10 @@ function makeSelfiePose(
   const gesture = opts.gesture ?? 'none';
   const requiresHand = gesture !== 'none';
 
-  const skeletons = [buildSelfiePerson(cx1, 0.37, tiltDeg, gesture)];
-  if (people === 2) {
-    skeletons.push(buildSelfiePerson(opts.cx2 ?? 0.62, 0.37, -tiltDeg, 'none'));
+  const skeletons: Array<Array<TemplatePoint | undefined>> = [];
+  for (let i = 0; i < people; i++) {
+    const x = people === 1 ? cx1 : 0.2 + (i / Math.max(1, people - 1)) * 0.6;
+    skeletons.push(buildSelfiePerson(x, 0.37, i % 2 === 0 ? tiltDeg : -tiltDeg, i === 0 ? gesture : 'none'));
   }
 
   return {
@@ -228,9 +233,9 @@ function makeFullPose(
   label: string,
   vibe: PoseVibe,
   opts: {
-    people?: 1 | 2;
+    anchor?: AnchorType;
+    people?: number;
     cx1?: number;
-    cx2?: number;
     tiltDeg?: number;
     expression: ExpressionTarget;
     expressionLabel: string;
@@ -242,15 +247,16 @@ function makeFullPose(
   const tiltDeg = opts.tiltDeg ?? 0;
   const isSit = opts.handMode === 'sit';
 
-  const skeletons = [buildFullPerson(cx1, tiltDeg, opts.handMode)];
-  if (people === 2) {
-    skeletons.push(buildFullPerson(opts.cx2 ?? 0.64, -tiltDeg, opts.handMode));
+  const skeletons: Array<Array<TemplatePoint | undefined>> = [];
+  for (let i = 0; i < people; i++) {
+    const x = people === 1 ? cx1 : 0.18 + (i / Math.max(1, people - 1)) * 0.64;
+    skeletons.push(buildFullPerson(x, i % 2 === 0 ? tiltDeg : -tiltDeg, opts.handMode));
   }
 
   return {
     id,
     label,
-    anchor: 'none',
+    anchor: opts.anchor ?? 'none',
     people,
     vibe,
     framing: isSit ? 'sitting' : 'full',
@@ -265,8 +271,87 @@ function makeFullPose(
   };
 }
 
-// 60 completely distinct Selfie poses (10 per category × 6 categories).
-export const SELFIE_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
+function countFromFriendsSize(size: FriendsGroupSize): number {
+  if (size === '2') return 2;
+  if (size === '3') return 3;
+  if (size === '4') return 4;
+  if (size === '5') return 5;
+  return 6;
+}
+
+function buildFriendsPosesForSize(
+  shot: 'selfie' | 'full',
+  size: FriendsGroupSize,
+): PoseTemplate[] {
+  const count = countFromFriendsSize(size);
+  const tag = size === '5+' ? '5+' : `${count}`;
+  if (shot === 'selfie') {
+    return [
+      makeSelfiePose(`sf-${tag}-1`, 'Huddle Smile', 'friends', { people: count, tiltDeg: 6, expression: 'smile', expressionLabel: 'Warm Smile' }),
+      makeSelfiePose(`sf-${tag}-2`, 'Peace Squad', 'friends', { people: count, expression: 'smile', expressionLabel: 'Peace Smile', gesture: 'peace' }),
+      makeSelfiePose(`sf-${tag}-3`, 'Big Laugh', 'friends', { people: count, expression: 'laugh', expressionLabel: 'Candid Laugh' }),
+      makeSelfiePose(`sf-${tag}-4`, 'Group Wave', 'friends', { people: count, expression: 'smile', expressionLabel: 'Happy Wave', gesture: 'wave' }),
+      makeSelfiePose(`sf-${tag}-5`, 'Bestie Wink', 'friends', { people: count, tiltDeg: -8, expression: 'wink', expressionLabel: 'Playful Wink' }),
+      makeSelfiePose(`sf-${tag}-6`, 'Cheek Lean', 'friends', { people: count, tiltDeg: 8, expression: 'smile', expressionLabel: 'Warm Smile', gesture: 'cheek' }),
+      makeSelfiePose(`sf-${tag}-7`, 'Silly Pout', 'friends', { people: count, expression: 'pout', expressionLabel: 'Gen-Z Pout' }),
+      makeSelfiePose(`sf-${tag}-8`, 'High Five', 'friends', { people: count, expression: 'laugh', expressionLabel: 'Big Laugh', gesture: 'highfive' }),
+      makeSelfiePose(`sf-${tag}-9`, 'Cool Smirk', 'friends', { people: count, tiltDeg: -6, expression: 'smirk', expressionLabel: 'Cool Smirk' }),
+      makeSelfiePose(`sf-${tag}-10`, 'Whoa Gasp', 'friends', { people: count, expression: 'surprise', expressionLabel: 'Playful Gasp' }),
+    ];
+  }
+
+  return [
+    makeFullPose(`ff-${tag}-1`, 'V-Formation', 'friends', { people: count, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
+    makeFullPose(`ff-${tag}-2`, 'Squad Wave', 'friends', { people: count, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'wave' }),
+    makeFullPose(`ff-${tag}-3`, 'Street Walk', 'friends', { people: count, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'walk' }),
+    makeFullPose(`ff-${tag}-4`, 'Bench Row', 'friends', { people: count, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'sit' }),
+    makeFullPose(`ff-${tag}-5`, 'Cool Cross', 'friends', { people: count, expression: 'smirk', expressionLabel: 'Soft Smirk', handMode: 'crossed' }),
+    makeFullPose(`ff-${tag}-6`, 'Hip Crew', 'friends', { people: count, expression: 'wink', expressionLabel: 'Playful Wink', handMode: 'hip' }),
+    makeFullPose(`ff-${tag}-7`, 'Open Arms', 'friends', { people: count, expression: 'laugh', expressionLabel: 'Big Laugh', handMode: 'open' }),
+    makeFullPose(`ff-${tag}-8`, 'Pocket Stand', 'friends', { people: count, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'pocket' }),
+    makeFullPose(`ff-${tag}-9`, 'Staggered Chill', 'friends', { people: count, tiltDeg: 6, expression: 'smirk', expressionLabel: 'Micro-Smirk', handMode: 'chin' }),
+    makeFullPose(`ff-${tag}-10`, 'Circle Huddle', 'friends', { people: count, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
+  ];
+}
+
+// Back Camera Auto scene/prop poses.
+export const AUTO_SCENE_POSES: PoseTemplate[] = [
+  // Bike poses
+  makeFullPose('auto-bike-1', 'Bike Lean', 'auto', { anchor: 'bike', cx1: 0.42, tiltDeg: 8, expression: 'smirk', expressionLabel: 'Cool Smirk', handMode: 'pocket' }),
+  makeFullPose('auto-bike-2', 'Handlebar Sit', 'auto', { anchor: 'bike', cx1: 0.50, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'sit' }),
+  makeFullPose('auto-bike-3', 'Beside Bike', 'auto', { anchor: 'bike', cx1: 0.36, expression: 'soft_gaze', expressionLabel: 'Rider Gaze', handMode: 'hip' }),
+  makeFullPose('auto-bike-4', 'Rider Cross', 'auto', { anchor: 'bike', cx1: 0.58, tiltDeg: -6, expression: 'smirk', expressionLabel: 'Bold Smirk', handMode: 'crossed' }),
+  makeFullPose('auto-bike-5', 'Rider Duo', 'auto', { anchor: 'bike', people: 2, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'relaxed' }),
+
+  // Bench poses
+  makeFullPose('auto-bench-1', 'Bench Chill', 'auto', { anchor: 'bench', expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'sit' }),
+  makeFullPose('auto-bench-2', 'Bench Lean', 'auto', { anchor: 'bench', tiltDeg: 8, expression: 'soft_gaze', expressionLabel: 'Soft Gaze', handMode: 'chin' }),
+  makeFullPose('auto-bench-3', 'Bench Duo', 'auto', { anchor: 'bench', people: 2, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'sit' }),
+
+  // Car poses
+  makeFullPose('auto-car-1', 'Hood Lean', 'auto', { anchor: 'car', cx1: 0.40, tiltDeg: 8, expression: 'smirk', expressionLabel: 'Cool Smirk', handMode: 'crossed' }),
+  makeFullPose('auto-car-2', 'Door Frame', 'auto', { anchor: 'car', cx1: 0.58, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'pocket' }),
+
+  // Mountain / Hill poses
+  makeFullPose('auto-mtn-1', 'Mountain Horizon', 'auto', { anchor: 'mountain', cx1: 0.35, expression: 'soft_gaze', expressionLabel: 'Scenic Gaze', handMode: 'open' }),
+  makeFullPose('auto-mtn-2', 'Summit Arms', 'auto', { anchor: 'mountain', expression: 'laugh', expressionLabel: 'Summit Joy', handMode: 'wave' }),
+  makeFullPose('auto-mtn-3', 'Ridge Sit', 'auto', { anchor: 'mountain', cx1: 0.38, expression: 'soft_gaze', expressionLabel: 'Calm View', handMode: 'sit' }),
+  makeFullPose('auto-mtn-4', 'Hilltop Walk', 'auto', { anchor: 'mountain', cx1: 0.64, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'walk' }),
+
+  // Nature / Trees poses
+  makeFullPose('auto-nat-1', 'Tree Lean', 'auto', { anchor: 'tree', cx1: 0.34, tiltDeg: 10, expression: 'smirk', expressionLabel: 'Micro-Smirk', handMode: 'pocket' }),
+  makeFullPose('auto-nat-2', 'Trail Stride', 'auto', { anchor: 'tree', cx1: 0.65, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'walk' }),
+  makeFullPose('auto-nat-3', 'Meadow Open', 'auto', { anchor: 'tree', expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'open' }),
+
+  // Plain poses (always offered alongside detected prop/scene poses)
+  makeFullPose('auto-plain-1', 'Clean Stance', 'auto', { anchor: 'none', expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
+  makeFullPose('auto-plain-2', 'Wall Lean', 'auto', { anchor: 'none', cx1: 0.36, tiltDeg: 8, expression: 'smirk', expressionLabel: 'Soft Smirk', handMode: 'pocket' }),
+  makeFullPose('auto-plain-3', 'Candid Walk', 'auto', { anchor: 'none', cx1: 0.64, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'walk' }),
+  makeFullPose('auto-plain-4', 'CEO Cross', 'auto', { anchor: 'none', expression: 'smirk', expressionLabel: 'Confident', handMode: 'crossed' }),
+  makeFullPose('auto-plain-5', 'Editorial Hip', 'auto', { anchor: 'none', cx1: 0.36, expression: 'soft_gaze', expressionLabel: 'Editorial', handMode: 'hip' }),
+];
+
+export const SELFIE_POSES_BY_VIBE: Record<Exclude<PoseVibe, 'auto'>, PoseTemplate[]> = {
   professional: [
     makeSelfiePose('sp-1', 'Executive Smile', 'professional', { expression: 'smile', expressionLabel: 'Warm Smile' }),
     makeSelfiePose('sp-2', 'Soft Smirk', 'professional', { tiltDeg: 6, expression: 'smirk', expressionLabel: 'Micro-Smirk' }),
@@ -279,18 +364,7 @@ export const SELFIE_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
     makeSelfiePose('sp-9', 'Left Angle', 'professional', { yaw: 'left', tiltDeg: -8, expression: 'smile', expressionLabel: 'Warm Smile' }),
     makeSelfiePose('sp-10', 'Keynote Laugh', 'professional', { expression: 'laugh', expressionLabel: 'Big Laugh' }),
   ],
-  friends: [
-    makeSelfiePose('sf-1', 'Heads Together', 'friends', { people: 2, cx1: 0.38, cx2: 0.62, tiltDeg: 6, expression: 'smile', expressionLabel: 'Warm Smile' }),
-    makeSelfiePose('sf-2', 'Double Peace', 'friends', { people: 2, cx1: 0.37, cx2: 0.63, expression: 'smile', expressionLabel: 'Peace Smile', gesture: 'peace' }),
-    makeSelfiePose('sf-3', 'Squad Laugh', 'friends', { people: 2, cx1: 0.36, cx2: 0.64, expression: 'laugh', expressionLabel: 'Candid Laugh' }),
-    makeSelfiePose('sf-4', 'Bestie Wink', 'friends', { people: 2, cx1: 0.39, cx2: 0.61, tiltDeg: -8, expression: 'wink', expressionLabel: 'Playful Wink' }),
-    makeSelfiePose('sf-5', 'Friendly Wave', 'friends', { people: 2, cx1: 0.36, cx2: 0.64, expression: 'smile', expressionLabel: 'Happy Wave', gesture: 'wave' }),
-    makeSelfiePose('sf-6', 'Cheek Lean', 'friends', { people: 2, cx1: 0.41, cx2: 0.59, tiltDeg: 10, expression: 'smile', expressionLabel: 'Warm Smile', gesture: 'cheek' }),
-    makeSelfiePose('sf-7', 'Silly Pout', 'friends', { people: 2, cx1: 0.38, cx2: 0.62, expression: 'pout', expressionLabel: 'Gen-Z Pout' }),
-    makeSelfiePose('sf-8', 'High Five', 'friends', { people: 2, cx1: 0.37, cx2: 0.63, expression: 'laugh', expressionLabel: 'Big Laugh', gesture: 'highfive' }),
-    makeSelfiePose('sf-9', 'Duo Smirk', 'friends', { people: 2, cx1: 0.38, cx2: 0.62, tiltDeg: -8, expression: 'smirk', expressionLabel: 'Cool Smirk' }),
-    makeSelfiePose('sf-10', 'Whoa Surprise', 'friends', { people: 2, cx1: 0.38, cx2: 0.62, expression: 'surprise', expressionLabel: 'Playful Gasp' }),
-  ],
+  friends: buildFriendsPosesForSize('selfie', '2'),
   casual: [
     makeSelfiePose('sc-1', 'Easy Smile', 'casual', { expression: 'smile', expressionLabel: 'Warm Smile' }),
     makeSelfiePose('sc-2', 'Peace Sign', 'casual', { tiltDeg: 8, expression: 'smile', expressionLabel: 'Warm Smile', gesture: 'peace' }),
@@ -304,16 +378,16 @@ export const SELFIE_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
     makeSelfiePose('sc-10', 'Chill Unposed', 'casual', { yaw: 'left', expression: 'soft_gaze', expressionLabel: 'Relaxed Look' }),
   ],
   romantic: [
-    makeSelfiePose('sr-1', 'Close Tilt', 'romantic', { people: 2, cx1: 0.42, cx2: 0.58, tiltDeg: 8, expression: 'smile', expressionLabel: 'Warm Smile' }),
-    makeSelfiePose('sr-2', 'Half-Heart', 'romantic', { people: 2, cx1: 0.40, cx2: 0.60, expression: 'smile', expressionLabel: 'Heart Hands', gesture: 'heart' }),
-    makeSelfiePose('sr-3', 'Soft Gaze', 'romantic', { people: 2, cx1: 0.41, cx2: 0.59, expression: 'soft_gaze', expressionLabel: 'Soft Gaze' }),
-    makeSelfiePose('sr-4', 'Forehead Lean', 'romantic', { people: 2, cx1: 0.43, cx2: 0.57, tiltDeg: 12, expression: 'smirk', expressionLabel: 'Sweet Smirk' }),
-    makeSelfiePose('sr-5', 'Sweet Cheek', 'romantic', { people: 2, cx1: 0.41, cx2: 0.59, expression: 'smile', expressionLabel: 'Warm Smile', gesture: 'cheek' }),
-    makeSelfiePose('sr-6', 'Blush Laugh', 'romantic', { people: 2, cx1: 0.40, cx2: 0.60, tiltDeg: -8, expression: 'laugh', expressionLabel: 'Candid Laugh' }),
-    makeSelfiePose('sr-7', 'Sweet Pout', 'romantic', { people: 2, cx1: 0.42, cx2: 0.58, expression: 'pout', expressionLabel: 'Kiss Pout' }),
-    makeSelfiePose('sr-8', 'Dreamy Chin', 'romantic', { people: 2, cx1: 0.41, cx2: 0.59, expression: 'soft_gaze', expressionLabel: 'Dreamy', gesture: 'chin' }),
-    makeSelfiePose('sr-9', 'Cozy Glance', 'romantic', { people: 2, cx1: 0.42, cx2: 0.58, yaw: 'right', expression: 'smile', expressionLabel: 'Side Smile' }),
-    makeSelfiePose('sr-10', 'Wink Together', 'romantic', { people: 2, cx1: 0.41, cx2: 0.59, expression: 'wink', expressionLabel: 'Playful Wink' }),
+    makeSelfiePose('sr-1', 'Close Tilt', 'romantic', { people: 2, tiltDeg: 8, expression: 'smile', expressionLabel: 'Warm Smile' }),
+    makeSelfiePose('sr-2', 'Half-Heart', 'romantic', { people: 2, expression: 'smile', expressionLabel: 'Heart Hands', gesture: 'heart' }),
+    makeSelfiePose('sr-3', 'Soft Gaze', 'romantic', { people: 2, expression: 'soft_gaze', expressionLabel: 'Soft Gaze' }),
+    makeSelfiePose('sr-4', 'Forehead Lean', 'romantic', { people: 2, tiltDeg: 12, expression: 'smirk', expressionLabel: 'Sweet Smirk' }),
+    makeSelfiePose('sr-5', 'Sweet Cheek', 'romantic', { people: 2, expression: 'smile', expressionLabel: 'Warm Smile', gesture: 'cheek' }),
+    makeSelfiePose('sr-6', 'Blush Laugh', 'romantic', { people: 2, tiltDeg: -8, expression: 'laugh', expressionLabel: 'Candid Laugh' }),
+    makeSelfiePose('sr-7', 'Sweet Pout', 'romantic', { people: 2, expression: 'pout', expressionLabel: 'Kiss Pout' }),
+    makeSelfiePose('sr-8', 'Dreamy Chin', 'romantic', { people: 2, expression: 'soft_gaze', expressionLabel: 'Dreamy', gesture: 'chin' }),
+    makeSelfiePose('sr-9', 'Cozy Glance', 'romantic', { people: 2, yaw: 'right', expression: 'smile', expressionLabel: 'Side Smile' }),
+    makeSelfiePose('sr-10', 'Wink Together', 'romantic', { people: 2, expression: 'wink', expressionLabel: 'Playful Wink' }),
   ],
   nature: [
     makeSelfiePose('sn-1', 'Sunlit Gaze', 'nature', { tiltDeg: 8, expression: 'soft_gaze', expressionLabel: 'Soft Gaze' }),
@@ -341,8 +415,7 @@ export const SELFIE_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
   ],
 };
 
-// 60 completely distinct Full-Body / Back-Camera poses (10 per category × 6 categories).
-export const FULL_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
+export const FULL_POSES_BY_VIBE: Record<Exclude<PoseVibe, 'auto'>, PoseTemplate[]> = {
   professional: [
     makeFullPose('fp-1', 'CEO Stance', 'professional', { expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'crossed' }),
     makeFullPose('fp-2', 'Pocket Exec', 'professional', { cx1: 0.38, expression: 'smirk', expressionLabel: 'Soft Smirk', handMode: 'pocket' }),
@@ -355,18 +428,7 @@ export const FULL_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
     makeFullPose('fp-9', 'Studio Classic', 'professional', { expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
     makeFullPose('fp-10', 'Editorial Lean', 'professional', { cx1: 0.36, tiltDeg: 8, expression: 'soft_gaze', expressionLabel: 'Composed', handMode: 'crossed' }),
   ],
-  friends: [
-    makeFullPose('ff-1', 'Two Friends', 'friends', { people: 2, cx1: 0.35, cx2: 0.65, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
-    makeFullPose('ff-2', 'Squad Wave', 'friends', { people: 2, cx1: 0.35, cx2: 0.65, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'wave' }),
-    makeFullPose('ff-3', 'City Walk', 'friends', { people: 2, cx1: 0.35, cx2: 0.65, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'walk' }),
-    makeFullPose('ff-4', 'Bench Chill', 'friends', { people: 2, cx1: 0.36, cx2: 0.64, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'sit' }),
-    makeFullPose('ff-5', 'Cool Cross', 'friends', { people: 2, cx1: 0.36, cx2: 0.64, expression: 'smirk', expressionLabel: 'Soft Smirk', handMode: 'crossed' }),
-    makeFullPose('ff-6', 'Hip & Chill', 'friends', { people: 2, cx1: 0.35, cx2: 0.65, expression: 'wink', expressionLabel: 'Playful Wink', handMode: 'hip' }),
-    makeFullPose('ff-7', 'Open Arms', 'friends', { people: 2, cx1: 0.35, cx2: 0.65, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'open' }),
-    makeFullPose('ff-8', 'Pocket Crew', 'friends', { people: 2, cx1: 0.36, cx2: 0.64, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'pocket' }),
-    makeFullPose('ff-9', 'Think Pair', 'friends', { people: 2, cx1: 0.37, cx2: 0.63, expression: 'smirk', expressionLabel: 'Micro-Smirk', handMode: 'chin' }),
-    makeFullPose('ff-10', 'Left Duo', 'friends', { people: 2, cx1: 0.30, cx2: 0.56, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
-  ],
+  friends: buildFriendsPosesForSize('full', '2'),
   casual: [
     makeFullPose('fc-1', 'Wall Lean', 'casual', { cx1: 0.36, tiltDeg: 8, expression: 'smirk', expressionLabel: 'Soft Smirk', handMode: 'pocket' }),
     makeFullPose('fc-2', 'Candid Walk', 'casual', { cx1: 0.64, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'walk' }),
@@ -380,16 +442,16 @@ export const FULL_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
     makeFullPose('fc-10', 'Left Stride', 'casual', { cx1: 0.35, expression: 'laugh', expressionLabel: 'Big Laugh', handMode: 'walk' }),
   ],
   romantic: [
-    makeFullPose('fr-1', 'Couple Close', 'romantic', { people: 2, cx1: 0.41, cx2: 0.59, tiltDeg: 8, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
-    makeFullPose('fr-2', 'Walk & Hold', 'romantic', { people: 2, cx1: 0.38, cx2: 0.62, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'walk' }),
-    makeFullPose('fr-3', 'Sunset Frame', 'romantic', { people: 2, cx1: 0.34, cx2: 0.52, expression: 'soft_gaze', expressionLabel: 'Soft Gaze', handMode: 'open' }),
-    makeFullPose('fr-4', 'Bench Duo', 'romantic', { people: 2, cx1: 0.40, cx2: 0.60, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'sit' }),
-    makeFullPose('fr-5', 'Sweet Lean', 'romantic', { people: 2, cx1: 0.42, cx2: 0.58, tiltDeg: 10, expression: 'smirk', expressionLabel: 'Sweet Smirk', handMode: 'pocket' }),
-    makeFullPose('fr-6', 'Arch Duo', 'romantic', { people: 2, cx1: 0.40, cx2: 0.60, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'hip' }),
-    makeFullPose('fr-7', 'Playful Wave', 'romantic', { people: 2, cx1: 0.39, cx2: 0.61, expression: 'wink', expressionLabel: 'Playful Wink', handMode: 'wave' }),
-    makeFullPose('fr-8', 'Quiet Moment', 'romantic', { people: 2, cx1: 0.42, cx2: 0.58, expression: 'soft_gaze', expressionLabel: 'Dreamy', handMode: 'chin' }),
-    makeFullPose('fr-9', 'Together Cross', 'romantic', { people: 2, cx1: 0.41, cx2: 0.59, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'crossed' }),
-    makeFullPose('fr-10', 'Right Duo', 'romantic', { people: 2, cx1: 0.48, cx2: 0.66, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'relaxed' }),
+    makeFullPose('fr-1', 'Couple Close', 'romantic', { people: 2, tiltDeg: 8, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'relaxed' }),
+    makeFullPose('fr-2', 'Walk & Hold', 'romantic', { people: 2, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'walk' }),
+    makeFullPose('fr-3', 'Sunset Frame', 'romantic', { people: 2, expression: 'soft_gaze', expressionLabel: 'Soft Gaze', handMode: 'open' }),
+    makeFullPose('fr-4', 'Bench Duo', 'romantic', { people: 2, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'sit' }),
+    makeFullPose('fr-5', 'Sweet Lean', 'romantic', { people: 2, tiltDeg: 10, expression: 'smirk', expressionLabel: 'Sweet Smirk', handMode: 'pocket' }),
+    makeFullPose('fr-6', 'Arch Duo', 'romantic', { people: 2, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'hip' }),
+    makeFullPose('fr-7', 'Playful Wave', 'romantic', { people: 2, expression: 'wink', expressionLabel: 'Playful Wink', handMode: 'wave' }),
+    makeFullPose('fr-8', 'Quiet Moment', 'romantic', { people: 2, expression: 'soft_gaze', expressionLabel: 'Dreamy', handMode: 'chin' }),
+    makeFullPose('fr-9', 'Together Cross', 'romantic', { people: 2, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'crossed' }),
+    makeFullPose('fr-10', 'Right Duo', 'romantic', { people: 2, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'relaxed' }),
   ],
   nature: [
     makeFullPose('fn-1', 'Open Horizon', 'nature', { cx1: 0.35, expression: 'soft_gaze', expressionLabel: 'Soft Gaze', handMode: 'open' }),
@@ -417,44 +479,74 @@ export const FULL_POSES_BY_VIBE: Record<PoseVibe, PoseTemplate[]> = {
   ],
 };
 
-export const POSES_SELFIE: PoseTemplate[] = Object.values(SELFIE_POSES_BY_VIBE).flat();
-export const POSES: PoseTemplate[] = Object.values(FULL_POSES_BY_VIBE).flat();
+function targetAnchorForScene(scene: DetectedSceneInfo): AnchorType | null {
+  if (scene.prop !== 'none') return scene.prop as DetectedProp;
+  if (scene.environment === 'mountain') return 'mountain';
+  if (scene.environment === 'nature') return 'tree';
+  return null;
+}
+
+export interface PoseQueryOptions {
+  shot: 'full' | 'selfie';
+  vibe: PoseVibe;
+  friendsSize?: FriendsGroupSize;
+  detectedScene?: DetectedSceneInfo;
+  autoSubFilter?: AutoSubFilter;
+}
+
+export function getPosesForContext({
+  shot,
+  vibe,
+  friendsSize = '2',
+  detectedScene,
+  autoSubFilter = 'all',
+}: PoseQueryOptions): PoseTemplate[] {
+  if (vibe === 'friends') {
+    return buildFriendsPosesForSize(shot, friendsSize);
+  }
+
+  if (vibe === 'auto') {
+    if (shot === 'selfie') {
+      return SELFIE_POSES_BY_VIBE.casual;
+    }
+    const sceneAnchor = detectedScene ? targetAnchorForScene(detectedScene) : null;
+    const plainPoses = AUTO_SCENE_POSES.filter((p) => p.anchor === 'none');
+    const scenePoses = sceneAnchor
+      ? AUTO_SCENE_POSES.filter((p) => p.anchor === sceneAnchor)
+      : [];
+
+    if (autoSubFilter === 'plain') return plainPoses;
+    if (autoSubFilter === 'scene') return scenePoses.length > 0 ? scenePoses : plainPoses;
+    // 'all': show BOTH detected prop/scene poses AND plain poses.
+    return [...scenePoses, ...plainPoses];
+  }
+
+  return shot === 'selfie' ? SELFIE_POSES_BY_VIBE[vibe] : FULL_POSES_BY_VIBE[vibe];
+}
 
 export function getPosesForVibe(
   shot: 'full' | 'selfie',
   vibe: PoseVibe,
-  _framing?: FramingKind,
 ): PoseTemplate[] {
-  return shot === 'selfie' ? SELFIE_POSES_BY_VIBE[vibe] : FULL_POSES_BY_VIBE[vibe];
-}
-
-export function pickTemplateSelfie(
-  activeCount: number,
-  vibe: PoseVibe = 'casual',
-  index = 0,
-): PoseTemplate {
-  const list = SELFIE_POSES_BY_VIBE[vibe];
-  if (list && list.length > 0) {
-    return list[Math.max(0, Math.min(list.length - 1, index))];
-  }
-  const targetPeople = activeCount >= 2 ? 2 : 1;
-  return POSES_SELFIE.find((p) => p.people === targetPeople) ?? POSES_SELFIE[0];
+  return getPosesForContext({ shot, vibe });
 }
 
 export function pickTemplate(
-  activeCount: number,
+  _activeCount: number,
   _anchor: AnchorType | null,
   shot: 'full' | 'selfie' = 'full',
   vibe: PoseVibe = 'casual',
   index = 0,
+  friendsSize: FriendsGroupSize = '2',
+  detectedScene?: DetectedSceneInfo,
+  autoSubFilter: AutoSubFilter = 'all',
 ): PoseTemplate {
-  if (shot === 'selfie') {
-    return pickTemplateSelfie(activeCount, vibe, index);
-  }
-  const list = FULL_POSES_BY_VIBE[vibe];
-  if (list && list.length > 0) {
-    return list[Math.max(0, Math.min(list.length - 1, index))];
-  }
-  const targetPeople = activeCount >= 2 ? 2 : 1;
-  return POSES.find((p) => p.people === targetPeople) ?? POSES[0];
+  const list = getPosesForContext({
+    shot,
+    vibe,
+    friendsSize,
+    detectedScene,
+    autoSubFilter,
+  });
+  return list[Math.max(0, Math.min(list.length - 1, index))] ?? SELFIE_POSES_BY_VIBE.casual[0];
 }

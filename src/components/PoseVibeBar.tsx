@@ -1,12 +1,17 @@
 import { memo, useMemo } from 'react';
 import {
-  getPosesForVibe,
+  getPosesForContext,
   type PoseTemplate,
 } from '../lib/poseTemplates';
-import { useAppStore, type PoseVibe } from '../store/useAppStore';
+import {
+  useAppStore,
+  type AutoSubFilter,
+  type FriendsGroupSize,
+  type PoseVibe,
+} from '../store/useAppStore';
 import { MannequinFigure } from './MannequinFigure';
 
-const VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
+const SELFIE_VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
   { id: 'professional', label: 'Professional' },
   { id: 'friends', label: 'Friends' },
   { id: 'casual', label: 'Casual' },
@@ -14,6 +19,13 @@ const VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
   { id: 'nature', label: 'Nature' },
   { id: 'aesthetic', label: 'Aesthetic' },
 ];
+
+const FULL_VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
+  { id: 'auto', label: '✨ Auto' },
+  ...SELFIE_VIBES,
+];
+
+const GROUP_SIZES: ReadonlyArray<FriendsGroupSize> = ['2', '3', '4', '5', '5+'];
 
 interface MiniPoseCardProps {
   pose: PoseTemplate;
@@ -52,21 +64,79 @@ const MiniPoseCard = memo(function MiniPoseCard({
 export function PoseVibeBar() {
   const shot = useAppStore((s) => s.shot);
   const vibe = useAppStore((s) => s.vibe);
+  const friendsSize = useAppStore((s) => s.friendsSize);
+  const autoSubFilter = useAppStore((s) => s.autoSubFilter);
+  const detectedScene = useAppStore((s) => s.detectedScene);
   const selectedPoseIndex = useAppStore((s) => s.selectedPoseIndex);
   const perPersonStatus = useAppStore((s) => s.perPersonStatus);
+
   const setVibe = useAppStore((s) => s.setVibe);
+  const setFriendsSize = useAppStore((s) => s.setFriendsSize);
+  const setAutoSubFilter = useAppStore((s) => s.setAutoSubFilter);
   const setSelectedPoseIndex = useAppStore((s) => s.setSelectedPoseIndex);
 
-  const poses = useMemo(() => getPosesForVibe(shot, vibe), [shot, vibe]);
+  const poses = useMemo(
+    () =>
+      getPosesForContext({
+        shot,
+        vibe,
+        friendsSize,
+        detectedScene,
+        autoSubFilter,
+      }),
+    [shot, vibe, friendsSize, detectedScene, autoSubFilter],
+  );
+
   const activePose = poses[selectedPoseIndex] ?? poses[0];
+  const requiredPeople = activePose
+    ? activePose.people >= 6
+      ? 5
+      : activePose.people
+    : 1;
   const isMatched =
-    perPersonStatus.length > 0 &&
+    perPersonStatus.length >= requiredPeople &&
     perPersonStatus.every((p) => p.state === 'matched');
+
+  const categories = shot === 'full' ? FULL_VIBES : SELFIE_VIBES;
+
+  const sceneBadgeIcon =
+    detectedScene.prop === 'bike'
+      ? '🏍️'
+      : detectedScene.prop === 'bench'
+        ? '🪑'
+        : detectedScene.prop === 'car'
+          ? '🚗'
+          : detectedScene.environment === 'mountain'
+            ? '⛰️'
+            : detectedScene.environment === 'nature'
+              ? '🌿'
+              : '📍';
+
+  const sceneFilterLabel =
+    detectedScene.prop === 'bike'
+      ? 'With Bike'
+      : detectedScene.prop === 'bench'
+        ? 'With Bench'
+        : detectedScene.prop === 'car'
+          ? 'With Car'
+          : detectedScene.environment === 'mountain'
+            ? 'Hill & Scenic'
+            : detectedScene.environment === 'nature'
+              ? 'Nature'
+              : null;
+
+  const autoSubFilters: Array<{ id: AutoSubFilter; label: string }> = sceneFilterLabel
+    ? [
+        { id: 'all', label: 'All' },
+        { id: 'scene', label: sceneFilterLabel },
+        { id: 'plain', label: 'Plain' },
+      ]
+    : [{ id: 'plain', label: 'Plain Poses' }];
 
   return (
     <>
-      {/* Floating 3D Mannequin Reference Card in Selfie mode (keeps camera unobstructed) */}
-      {shot === 'selfie' && activePose && (
+      {/* Floating 3D Mannequin Reference Card in BOTH Selfie & Back Camera */}
+      {activePose && (
         <div
           className={`pointer-events-none fixed right-3 top-14 z-20 flex flex-col items-center rounded-[12px] border px-2.5 py-2 backdrop-blur-[10px] transition-colors duration-150 sm:right-4 sm:top-16 ${
             isMatched
@@ -94,9 +164,60 @@ export function PoseVibeBar() {
       )}
 
       <div className="fixed bottom-[82px] left-1/2 z-20 flex w-[calc(100vw-24px)] max-w-[780px] -translate-x-1/2 flex-col gap-1.5">
-        {/* Row 1: 6 Pose Categories */}
+        {/* Sub-selector: Friends Group Size (2, 3, 4, 5, 5+) */}
+        {vibe === 'friends' && (
+          <div className="flex items-center justify-center gap-1.5">
+            <span className="font-mono text-[10px] text-white/60">People:</span>
+            {GROUP_SIZES.map((sz) => {
+              const active = friendsSize === sz;
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setFriendsSize(sz)}
+                  className={`h-[24px] rounded-full px-2.5 font-mono text-[10px] font-medium backdrop-blur-[8px] transition-colors duration-150 ${
+                    active
+                      ? 'bg-[#34D399] text-[#0A0A0B]'
+                      : 'bg-[rgba(10,10,11,0.72)] text-white/75'
+                  }`}
+                >
+                  {sz}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Sub-selector: Back Camera Auto Scene Detection (Bike / Hill / Bench / Plain) */}
+        {shot === 'full' && vibe === 'auto' && (
+          <div className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto">
+            <span className="flex h-[24px] shrink-0 items-center gap-1 rounded-full border border-white/15 bg-[rgba(10,10,11,0.78)] px-2.5 font-mono text-[10px] text-[#34D399] backdrop-blur-[8px]">
+              <span>{sceneBadgeIcon}</span>
+              <span>{detectedScene.label}</span>
+            </span>
+            {autoSubFilters.map((sub) => {
+              const active = autoSubFilter === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setAutoSubFilter(sub.id)}
+                  className={`h-[24px] shrink-0 rounded-full px-2.5 text-[10px] font-medium backdrop-blur-[8px] transition-colors duration-150 ${
+                    active
+                      ? 'bg-[#22D3EE] text-[#0A0A0B]'
+                      : 'bg-[rgba(10,10,11,0.72)] text-white/75'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Row 1: Category Tabs */}
         <div className="no-scrollbar flex items-center justify-start gap-1.5 overflow-x-auto sm:justify-center">
-          {VIBES.map((item) => {
+          {categories.map((item) => {
             const active = vibe === item.id;
             return (
               <button
@@ -115,7 +236,7 @@ export function PoseVibeBar() {
           })}
         </div>
 
-        {/* Row 2: 10 Unique 3D Mannequin Pose Cards */}
+        {/* Row 2: 3D Mannequin Pose Cards */}
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {poses.map((pose, idx) => (
             <MiniPoseCard

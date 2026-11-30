@@ -28,7 +28,7 @@ export async function loadPoseLandmarker(
       delegate: 'GPU',
     },
     runningMode: 'VIDEO',
-    numPoses: 4,
+    numPoses: 6,
   });
   onProgress?.(0.85);
 

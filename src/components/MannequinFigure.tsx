@@ -17,7 +17,7 @@ export const MannequinFigure = memo(function MannequinFigure({
   const gradId = useId();
   const w = size === 'sm' ? 44 : 74;
   const h = size === 'sm' ? 50 : 88;
-  const isDuo = pose.people === 2;
+  const peopleCount = pose.people;
 
   const lightStop = matched ? '#6EE7B7' : '#67E8F9';
   const midStop = matched ? '#10B981' : '#06B6D4';
@@ -25,6 +25,7 @@ export const MannequinFigure = memo(function MannequinFigure({
 
   const renderSingleMannequin = (
     cx: number,
+    cyOffset: number,
     scale: number,
     tiltDeg: number,
     key: number,
@@ -37,7 +38,7 @@ export const MannequinFigure = memo(function MannequinFigure({
     return (
       <g
         key={key}
-        transform={`translate(${cx}, 0) scale(${scale})`}
+        transform={`translate(${cx}, ${cyOffset}) scale(${scale})`}
       >
         {/* Neck */}
         <rect
@@ -153,7 +154,6 @@ export const MannequinFigure = memo(function MannequinFigure({
             ry={11.5}
             fill={`url(#${gradId}-head)`}
           />
-          {/* Subtle face expression cues */}
           <g fill="#0A0A0B" opacity={0.7}>
             <circle
               cx={pose.targetYawDir === 'left' ? -4.5 : pose.targetYawDir === 'right' ? -1.5 : -3}
@@ -176,7 +176,6 @@ export const MannequinFigure = memo(function MannequinFigure({
               />
             )}
           </g>
-          {/* Mouth expression */}
           {pose.targetExpression === 'smile' && (
             <path
               d={`M -3.5 ${headY + 3.5} Q 0 ${headY + 6.8} 3.5 ${headY + 3.5}`}
@@ -225,6 +224,62 @@ export const MannequinFigure = memo(function MannequinFigure({
     );
   };
 
+  // Arrange 1..6 sculpted mannequins into clean group formations.
+  const renderFormation = () => {
+    if (peopleCount <= 1) {
+      return renderSingleMannequin(30, 0, shot === 'selfie' ? 1.05 : 0.85, pose.targetTiltDeg, 0);
+    }
+    if (peopleCount === 2) {
+      return (
+        <>
+          {renderSingleMannequin(19, 2, 0.76, pose.targetTiltDeg, 0)}
+          {renderSingleMannequin(41, 2, 0.76, -pose.targetTiltDeg, 1)}
+        </>
+      );
+    }
+    if (peopleCount === 3) {
+      return (
+        <>
+          {renderSingleMannequin(14, 7, 0.62, pose.targetTiltDeg, 0)}
+          {renderSingleMannequin(30, 1, 0.66, 0, 1)}
+          {renderSingleMannequin(46, 7, 0.62, -pose.targetTiltDeg, 2)}
+        </>
+      );
+    }
+    if (peopleCount === 4) {
+      return (
+        <>
+          {renderSingleMannequin(11, 6, 0.52, pose.targetTiltDeg, 0)}
+          {renderSingleMannequin(24, 2, 0.54, 0, 1)}
+          {renderSingleMannequin(37, 2, 0.54, 0, 2)}
+          {renderSingleMannequin(49, 6, 0.52, -pose.targetTiltDeg, 3)}
+        </>
+      );
+    }
+    if (peopleCount === 5) {
+      return (
+        <>
+          {renderSingleMannequin(18, 0, 0.45, 0, 0)}
+          {renderSingleMannequin(42, 0, 0.45, 0, 1)}
+          {renderSingleMannequin(12, 16, 0.48, pose.targetTiltDeg, 2)}
+          {renderSingleMannequin(30, 15, 0.48, 0, 3)}
+          {renderSingleMannequin(48, 16, 0.48, -pose.targetTiltDeg, 4)}
+        </>
+      );
+    }
+    // 5+ (6 figures in two staggered rows)
+    return (
+      <>
+        {renderSingleMannequin(14, 0, 0.42, 0, 0)}
+        {renderSingleMannequin(30, 0, 0.42, 0, 1)}
+        {renderSingleMannequin(46, 0, 0.42, 0, 2)}
+        {renderSingleMannequin(12, 17, 0.45, pose.targetTiltDeg, 3)}
+        {renderSingleMannequin(30, 17, 0.45, 0, 4)}
+        {renderSingleMannequin(48, 17, 0.45, -pose.targetTiltDeg, 5)}
+      </>
+    );
+  };
+
   return (
     <svg
       width={w}
@@ -249,14 +304,32 @@ export const MannequinFigure = memo(function MannequinFigure({
         </linearGradient>
       </defs>
 
-      {isDuo ? (
-        <>
-          {renderSingleMannequin(20, 0.78, pose.targetTiltDeg, 0)}
-          {renderSingleMannequin(40, 0.78, -pose.targetTiltDeg, 1)}
-        </>
-      ) : (
-        renderSingleMannequin(30, shot === 'selfie' ? 1.05 : 0.85, pose.targetTiltDeg, 0)
+      {/* Subtle scene silhouette icon behind mannequin for Auto scene poses */}
+      {pose.anchor === 'mountain' && (
+        <path
+          d="M 2 68 L 22 36 L 36 56 L 47 42 L 58 68 Z"
+          fill="rgba(34,211,238,0.12)"
+          stroke="rgba(34,211,238,0.35)"
+          strokeWidth={1}
+        />
       )}
+      {pose.anchor === 'bike' && (
+        <g stroke="rgba(34,211,238,0.45)" strokeWidth={1.5} fill="none">
+          <circle cx={15} cy={61} r={7} />
+          <circle cx={45} cy={61} r={7} />
+          <path d="M 15 61 L 27 51 L 40 51 L 45 61 M 27 51 L 31 61 L 15 61" />
+        </g>
+      )}
+      {pose.anchor === 'bench' && (
+        <path
+          d="M 8 54 L 52 54 M 10 58 L 50 58 M 14 58 L 14 68 M 46 58 L 46 68"
+          stroke="rgba(34,211,238,0.4)"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+        />
+      )}
+
+      {renderFormation()}
     </svg>
   );
 });

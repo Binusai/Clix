@@ -321,6 +321,24 @@ export function evaluateDirectorState({
     return { cue, shouldAutoFire: false, isRescue: false, isBacklit: false, poseCompleted: false, nextMode };
   };
 
+  const requiredPeople = activeTemplate
+    ? activeTemplate.people >= 6
+      ? 5
+      : activeTemplate.people
+    : 1;
+
+  if (personCount < requiredPeople) {
+    return {
+      cue: 'need_group',
+      cueText: `Bring ${requiredPeople} people into frame.`,
+      shouldAutoFire: false,
+      isRescue: false,
+      isBacklit: false,
+      poseCompleted: false,
+      nextMode,
+    };
+  }
+
   // Selfie coaching: pure pose + expression matching (NO XY alignment!).
   if (shot === 'selfie' && activeTemplate) {
     if (activeTemplate.requiresHand && !handSatisfied) {

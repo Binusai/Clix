@@ -1,16 +1,20 @@
 import { create } from 'zustand';
 import type { FramingKind } from '../lib/framingAnalyzer';
+import type { DetectedSceneInfo } from '../lib/sceneDetector';
 import { availableShots, defaultShot } from './platformAccessor';
 
 export type AppMode = 'solo' | 'assisted';
 export type ShotType = 'full' | 'selfie';
 export type PoseVibe =
+  | 'auto'
   | 'professional'
   | 'friends'
   | 'casual'
   | 'romantic'
   | 'nature'
   | 'aesthetic';
+export type FriendsGroupSize = '2' | '3' | '4' | '5' | '5+';
+export type AutoSubFilter = 'all' | 'scene' | 'plain';
 export type PersonHint = 'matched' | 'arms' | 'legs' | 'torso' | 'head' | 'adjust';
 export type PersonState = 'idle' | 'adjust' | 'matched';
 
@@ -38,6 +42,9 @@ interface AppState {
   shot: ShotType;
   framing: FramingKind;
   vibe: PoseVibe;
+  friendsSize: FriendsGroupSize;
+  autoSubFilter: AutoSubFilter;
+  detectedScene: DetectedSceneInfo;
   selectedPoseIndex: number;
   availableShots: ShotType[];
   autoFireEnabled: boolean;
@@ -60,6 +67,9 @@ interface AppState {
   setShot: (shot: ShotType, isManual?: boolean) => void;
   setFraming: (framing: FramingKind) => void;
   setVibe: (vibe: PoseVibe) => void;
+  setFriendsSize: (size: FriendsGroupSize) => void;
+  setAutoSubFilter: (filter: AutoSubFilter) => void;
+  setDetectedScene: (scene: DetectedSceneInfo) => void;
   setSelectedPoseIndex: (index: number) => void;
   setAvailableShots: (shots: ShotType[]) => void;
   setAutoFireEnabled: (autoFireEnabled: boolean) => void;
@@ -84,6 +94,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   shot: initialShot,
   framing: 'face',
   vibe: 'casual',
+  friendsSize: '2',
+  autoSubFilter: 'all',
+  detectedScene: { prop: 'none', environment: 'plain', label: 'Plain Scene' },
   selectedPoseIndex: 0,
   availableShots: initialAvailableShots,
   autoFireEnabled: true,
@@ -119,14 +132,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!allowed.includes(shot)) return;
     const now = performance.now();
     const prevShot = get().shot;
+    const currentVibe = get().vibe;
     set({
       shot,
+      ...(shot === 'selfie' && currentVibe === 'auto'
+        ? { vibe: 'casual', selectedPoseIndex: 0 }
+        : {}),
       ...(shot !== prevShot ? { lastShotChangeAt: now } : {}),
       ...(isManual ? { lastManualShotChangeAt: now } : {}),
     });
   },
   setFraming: (framing) => set({ framing }),
   setVibe: (vibe) => set({ vibe, selectedPoseIndex: 0 }),
+  setFriendsSize: (friendsSize) => set({ friendsSize, selectedPoseIndex: 0 }),
+  setAutoSubFilter: (autoSubFilter) => set({ autoSubFilter, selectedPoseIndex: 0 }),
+  setDetectedScene: (detectedScene) => set({ detectedScene }),
   setSelectedPoseIndex: (selectedPoseIndex) => set({ selectedPoseIndex }),
   setAvailableShots: (shots) => {
     const current = get().shot;

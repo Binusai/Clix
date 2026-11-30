@@ -3,6 +3,7 @@ import type {
   FaceLandmarker,
   Landmark,
   NormalizedLandmark,
+  ObjectDetector,
   PoseLandmarker,
 } from '@mediapipe/tasks-vision';
 import {
@@ -16,9 +17,15 @@ import {
 } from '../lib/facePipeline';
 import { bumpFramesProcessed } from '../lib/networkCounter';
 import type { SmoothedPose } from '../lib/poseLandmarker';
+import {
+  detectSceneAndProps,
+  type DetectedSceneInfo,
+} from '../lib/sceneDetector';
+import { useAppStore } from '../store/useAppStore';
 
 const DETECTION_SIZE = 480;
 const DETECTION_INTERVAL_MS = 65;
+const SCENE_INTERVAL_MS = 800;
 const LERP_ALPHA = 0.35;
 
 interface UseDetectionLoopOptions {
@@ -26,11 +33,13 @@ interface UseDetectionLoopOptions {
   videoRef: MutableRefObject<HTMLVideoElement | null>;
   landmarkerRef: MutableRefObject<PoseLandmarker | null>;
   faceLandmarkerRef: MutableRefObject<FaceLandmarker | null>;
+  objectDetectorRef: MutableRefObject<ObjectDetector | null>;
   poseLandmarksRef: MutableRefObject<SmoothedPose[]>;
   eyesOpenRef: MutableRefObject<boolean[]>;
   faceCentersRef: MutableRefObject<Array<{ x: number; y: number }>>;
   faceBboxesRef: MutableRefObject<FaceBbox[]>;
   faceTelemetryRef: MutableRefObject<FaceTelemetry[]>;
+  detectedSceneRef: MutableRefObject<DetectedSceneInfo>;
   maxSmileRef: MutableRefObject<number>;
   detectionFpsRef: MutableRefObject<number>;
 }
@@ -54,11 +63,13 @@ export function useDetectionLoop({
   videoRef,
   landmarkerRef,
   faceLandmarkerRef,
+  objectDetectorRef,
   poseLandmarksRef,
   eyesOpenRef,
   faceCentersRef,
   faceBboxesRef,
   faceTelemetryRef,
+  detectedSceneRef,
   maxSmileRef,
   detectionFpsRef,
 }: UseDetectionLoopOptions): void {
@@ -74,6 +85,7 @@ export function useDetectionLoop({
 
     let rafId = 0;
     let lastRun = 0;
+    let lastSceneRun = 0;
     let lastTimestamp = 0;
     let detections = 0;
     let fpsWindowStart = performance.now();
@@ -136,6 +148,19 @@ export function useDetectionLoop({
         maxSmileRef.current = extractMaxSmile(faceResult);
       }
 
+      // Run on-device ObjectDetector + scene classifier every ~800ms in Back Camera mode.
+      if (
+        useAppStore.getState().shot === 'full' &&
+        now - lastSceneRun >= SCENE_INTERVAL_MS
+      ) {
+        lastSceneRun = now;
+        detectedSceneRef.current = detectSceneAndProps(
+          objectDetectorRef.current,
+          offscreenCanvas,
+          timestampMs,
+        );
+      }
+
       detections += 1;
       const elapsed = now - fpsWindowStart;
       if (elapsed >= 1000) {
@@ -156,11 +181,13 @@ export function useDetectionLoop({
     videoRef,
     landmarkerRef,
     faceLandmarkerRef,
+    objectDetectorRef,
     poseLandmarksRef,
     eyesOpenRef,
     faceCentersRef,
     faceBboxesRef,
     faceTelemetryRef,
+    detectedSceneRef,
     maxSmileRef,
     detectionFpsRef,
   ]);

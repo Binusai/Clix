@@ -48,7 +48,8 @@ export type CueId =
   | 'shift_right'
   | 'look_cam'
   | 'turn_shoulder'
-  | 'backlit';
+  | 'backlit'
+  | 'need_group';
 
 const CUE_TEXT: Record<CueId, string> = {
   detect1: 'One person detected.',
@@ -99,6 +100,7 @@ const CUE_TEXT: Record<CueId, string> = {
   look_cam: 'Look toward the lens.',
   turn_shoulder: 'Angle your shoulders slightly.',
   backlit: 'The light is behind you — turn toward the light.',
+  need_group: 'Bring everyone into frame.',
 };
 
 const PER_CUE_COOLDOWN_MS = 3000;

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FaceLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type {
+  FaceLandmarker,
+  ObjectDetector,
+  PoseLandmarker,
+} from '@mediapipe/tasks-vision';
 import { CaptureController } from '../lib/captureSequence';
 import {
   FACE_MODEL_DOWNLOAD_URL,
@@ -14,6 +18,10 @@ import {
   type SmoothedPose,
 } from '../lib/poseLandmarker';
 import { pickTemplate, type AnchorType, type PoseTemplate } from '../lib/poseTemplates';
+import {
+  loadObjectDetector,
+  type DetectedSceneInfo,
+} from '../lib/sceneDetector';
 import { useAppStore, type ShotType } from '../store/useAppStore';
 import { useDetectionLoop } from './useDetectionLoop';
 import { useRenderLoop } from './useRenderLoop';
@@ -29,11 +37,17 @@ export function useCameraPipeline() {
   const videoDimsRef = useRef({ width: 0, height: 0 });
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
+  const objectDetectorRef = useRef<ObjectDetector | null>(null);
   const poseLandmarksRef = useRef<SmoothedPose[]>([]);
   const eyesOpenRef = useRef<boolean[]>([]);
   const faceCentersRef = useRef<Array<{ x: number; y: number }>>([]);
   const faceBboxesRef = useRef<FaceBbox[]>([]);
   const faceTelemetryRef = useRef<FaceTelemetry[]>([]);
+  const detectedSceneRef = useRef<DetectedSceneInfo>({
+    prop: 'none',
+    environment: 'plain',
+    label: 'Plain Scene',
+  });
   const maxSmileRef = useRef(0);
   const anchorRef = useRef<AnchorType | null>('bike');
   const activeTemplateRef = useRef<PoseTemplate | null>(null);
@@ -46,8 +60,10 @@ export function useCameraPipeline() {
   const captureControllerRef = useRef<CaptureController | null>(null);
 
   const shot = useAppStore((s) => s.shot);
-  const framing = useAppStore((s) => s.framing);
   const vibe = useAppStore((s) => s.vibe);
+  const friendsSize = useAppStore((s) => s.friendsSize);
+  const autoSubFilter = useAppStore((s) => s.autoSubFilter);
+  const detectedScene = useAppStore((s) => s.detectedScene);
   const selectedPoseIndex = useAppStore((s) => s.selectedPoseIndex);
 
   const [isReady, setIsReady] = useState(false);
@@ -221,7 +237,7 @@ export function useCameraPipeline() {
     [acquireCameraStream, attachStream, stopStream],
   );
 
-  // Load and warm up PoseLandmarker + FaceLandmarker before starting the camera.
+  // Load and warm up PoseLandmarker + FaceLandmarker + ObjectDetector before starting camera.
   useEffect(() => {
     let active = true;
 
@@ -229,7 +245,7 @@ export function useCameraPipeline() {
       let poseLandmarker: PoseLandmarker | null = null;
       try {
         poseLandmarker = await loadPoseLandmarker((p) => {
-          if (active) setProgress(p * 0.7);
+          if (active) setProgress(p * 0.6);
         });
       } catch {
         if (active) {
@@ -248,7 +264,7 @@ export function useCameraPipeline() {
       let faceLandmarker: FaceLandmarker | null = null;
       try {
         faceLandmarker = await loadFaceLandmarker();
-        if (active) setProgress(1);
+        if (active) setProgress(0.85);
       } catch {
         poseLandmarker.close();
         if (active) {
@@ -265,8 +281,18 @@ export function useCameraPipeline() {
         return;
       }
 
+      const objectDetector = await loadObjectDetector();
+      if (!active) {
+        poseLandmarker.close();
+        faceLandmarker.close();
+        objectDetector?.close();
+        return;
+      }
+
+      if (active) setProgress(1);
       landmarkerRef.current = poseLandmarker;
       faceLandmarkerRef.current = faceLandmarker;
+      objectDetectorRef.current = objectDetector;
       setIsReady(true);
     }
 
@@ -281,6 +307,10 @@ export function useCameraPipeline() {
       if (faceLandmarkerRef.current) {
         faceLandmarkerRef.current.close();
         faceLandmarkerRef.current = null;
+      }
+      if (objectDetectorRef.current) {
+        objectDetectorRef.current.close();
+        objectDetectorRef.current = null;
       }
     };
   }, []);
@@ -316,7 +346,7 @@ export function useCameraPipeline() {
 
   const loopsActive = isReady && !error;
 
-  // Always keep the selected vibe + framing + pose index active immediately on change.
+  // Always keep the selected vibe + group size + scene filter + pose index active immediately.
   useEffect(() => {
     if (!loopsActive) return;
 
@@ -335,6 +365,9 @@ export function useCameraPipeline() {
         shot,
         vibe,
         selectedPoseIndex,
+        friendsSize,
+        detectedScene,
+        autoSubFilter,
       );
     };
 
@@ -344,7 +377,15 @@ export function useCameraPipeline() {
       window.clearInterval(timer);
       activeTemplateRef.current = null;
     };
-  }, [loopsActive, shot, framing, vibe, selectedPoseIndex]);
+  }, [
+    loopsActive,
+    shot,
+    vibe,
+    friendsSize,
+    autoSubFilter,
+    detectedScene,
+    selectedPoseIndex,
+  ]);
 
   const triggerCapture = useCallback((isAuto = false) => {
     void captureControllerRef.current?.trigger(
@@ -375,11 +416,13 @@ export function useCameraPipeline() {
     videoRef,
     landmarkerRef,
     faceLandmarkerRef,
+    objectDetectorRef,
     poseLandmarksRef,
     eyesOpenRef,
     faceCentersRef,
     faceBboxesRef,
     faceTelemetryRef,
+    detectedSceneRef,
     maxSmileRef,
     detectionFpsRef,
   });
@@ -411,6 +454,7 @@ export function useCameraPipeline() {
     eyesOpenRef,
     faceBboxesRef,
     faceTelemetryRef,
+    detectedSceneRef,
     maxSmileRef,
     onAutoFire: handleAutoFire,
   });
