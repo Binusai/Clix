@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { FramingKind } from '../lib/framingAnalyzer';
 import { availableShots, defaultShot } from './platformAccessor';
 
 export type AppMode = 'solo' | 'assisted';
@@ -35,6 +36,7 @@ const initialShot: ShotType = initialAvailableShots.includes(defaultShot())
 interface AppState {
   mode: AppMode;
   shot: ShotType;
+  framing: FramingKind;
   vibe: PoseVibe;
   selectedPoseIndex: number;
   availableShots: ShotType[];
@@ -52,8 +54,10 @@ interface AppState {
   perPersonStatus: PersonStatus[];
   thumbnailUrl: string | null;
   multiShotUrls: string[];
+  galleryUrls: string[];
   setMode: (mode: AppMode, isManual?: boolean) => void;
   setShot: (shot: ShotType, isManual?: boolean) => void;
+  setFraming: (framing: FramingKind) => void;
   setVibe: (vibe: PoseVibe) => void;
   setSelectedPoseIndex: (index: number) => void;
   setAvailableShots: (shots: ShotType[]) => void;
@@ -70,12 +74,14 @@ interface AppState {
   ) => void;
   setThumbnailUrl: (thumbnailUrl: string | null) => void;
   setMultiShotUrls: (multiShotUrls: string[]) => void;
+  addGalleryUrls: (urls: string[]) => void;
   clearAll: () => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
   mode: 'solo',
   shot: initialShot,
+  framing: 'face',
   vibe: 'casual',
   selectedPoseIndex: 0,
   availableShots: initialAvailableShots,
@@ -93,6 +99,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   perPersonStatus: [],
   thumbnailUrl: null,
   multiShotUrls: [],
+  galleryUrls: [],
   setMode: (mode, isManual = false) => {
     const now = performance.now();
     const prevMode = get().mode;
@@ -116,6 +123,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...(isManual ? { lastManualShotChangeAt: now } : {}),
     });
   },
+  setFraming: (framing) => set({ framing }),
   setVibe: (vibe) => set({ vibe, selectedPoseIndex: 0 }),
   setSelectedPoseIndex: (selectedPoseIndex) => set({ selectedPoseIndex }),
   setAvailableShots: (shots) => {
@@ -135,6 +143,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ lastScore, burstReason, commentary }),
   setThumbnailUrl: (thumbnailUrl) => set({ thumbnailUrl }),
   setMultiShotUrls: (multiShotUrls) => set({ multiShotUrls }),
+  addGalleryUrls: (urls) =>
+    set((s) => ({ galleryUrls: [...urls, ...s.galleryUrls].slice(0, 18) })),
   clearAll: () =>
     set({
       isCapturing: false,
@@ -146,5 +156,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       perPersonStatus: [],
       thumbnailUrl: null,
       multiShotUrls: [],
+      galleryUrls: [],
     }),
 }));

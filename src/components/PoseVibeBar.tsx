@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react';
+import type { FramingKind } from '../lib/framingAnalyzer';
 import {
   getPosesForVibe,
   type PoseTemplate,
@@ -14,6 +15,13 @@ const VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
   { id: 'nature', label: 'Nature' },
   { id: 'aesthetic', label: 'Aesthetic' },
 ];
+
+const FRAMING_LABELS: Record<FramingKind, string> = {
+  face: 'Face Only',
+  half: 'Half Body',
+  sitting: 'Sitting',
+  full: 'Full Body',
+};
 
 interface MiniPoseCardProps {
   pose: PoseTemplate;
@@ -34,12 +42,16 @@ const MiniPoseCard = memo(function MiniPoseCard({
   onSelect,
 }: MiniPoseCardProps) {
   const stroke = selected ? '#22D3EE' : 'rgba(255,255,255,0.75)';
+  const tiltTag =
+    pose.targetTiltDeg !== 0
+      ? `${pose.targetTiltDeg > 0 ? '+' : ''}${pose.targetTiltDeg}°`
+      : '';
 
   return (
     <button
       type="button"
       onClick={onSelect}
-      className={`flex w-[64px] shrink-0 flex-col items-center gap-1 rounded-[8px] border px-1 py-1.5 backdrop-blur-[8px] transition-colors duration-150 ${
+      className={`flex w-[74px] shrink-0 flex-col items-center gap-0.5 rounded-[8px] border px-1 py-1.5 backdrop-blur-[8px] transition-colors duration-150 ${
         selected
           ? 'border-[#22D3EE] bg-[#22D3EE]/15 text-white'
           : 'border-white/10 bg-[rgba(10,10,11,0.72)] text-white/65'
@@ -94,10 +106,18 @@ const MiniPoseCard = memo(function MiniPoseCard({
                   <line x1={lh.x} y1={lh.y} x2={rh.x} y2={rh.y} />
                 </>
               )}
-              {le && <line x1={ls.x} y1={ls.y} x2={le.x} y2={le.y} />}
-              {re && <line x1={rs.x} y1={rs.y} x2={re.x} y2={re.y} />}
-              {le && lw && <line x1={le.x} y1={le.y} x2={lw.x} y2={lw.y} />}
-              {re && rw && <line x1={re.x} y1={re.y} x2={rw.x} y2={rw.y} />}
+              {pose.framing !== 'face' && le && (
+                <line x1={ls.x} y1={ls.y} x2={le.x} y2={le.y} />
+              )}
+              {pose.framing !== 'face' && re && (
+                <line x1={rs.x} y1={rs.y} x2={re.x} y2={re.y} />
+              )}
+              {pose.framing !== 'face' && le && lw && (
+                <line x1={le.x} y1={le.y} x2={lw.x} y2={lw.y} />
+              )}
+              {pose.framing !== 'face' && re && rw && (
+                <line x1={re.x} y1={re.y} x2={rw.x} y2={rw.y} />
+              )}
               {shot === 'full' && lh && lk && (
                 <line x1={lh.x} y1={lh.y} x2={lk.x} y2={lk.y} />
               )}
@@ -114,8 +134,12 @@ const MiniPoseCard = memo(function MiniPoseCard({
           );
         })}
       </svg>
-      <span className="w-full truncate text-center text-[9px] leading-tight">
+      <span className="w-full truncate text-center text-[9px] font-medium leading-tight">
         {pose.label}
+      </span>
+      <span className="w-full truncate text-center font-mono text-[8px] text-[#22D3EE]/90">
+        {pose.expressionLabel}
+        {tiltTag ? ` ${tiltTag}` : ''}
       </span>
     </button>
   );
@@ -123,15 +147,35 @@ const MiniPoseCard = memo(function MiniPoseCard({
 
 export function PoseVibeBar() {
   const shot = useAppStore((s) => s.shot);
+  const framing = useAppStore((s) => s.framing);
   const vibe = useAppStore((s) => s.vibe);
   const selectedPoseIndex = useAppStore((s) => s.selectedPoseIndex);
   const setVibe = useAppStore((s) => s.setVibe);
   const setSelectedPoseIndex = useAppStore((s) => s.setSelectedPoseIndex);
 
-  const poses = useMemo(() => getPosesForVibe(shot, vibe), [shot, vibe]);
+  const poses = useMemo(
+    () => getPosesForVibe(shot, vibe, framing),
+    [shot, vibe, framing],
+  );
+  const activePose = poses[selectedPoseIndex] ?? poses[0];
 
   return (
-    <div className="fixed bottom-[82px] left-1/2 z-20 flex w-[calc(100vw-24px)] max-w-[680px] -translate-x-1/2 flex-col gap-2">
+    <div className="fixed bottom-[82px] left-1/2 z-20 flex w-[calc(100vw-24px)] max-w-[700px] -translate-x-1/2 flex-col gap-1.5">
+      {/* Live framing + active target expression & tilt indicator */}
+      {activePose && (
+        <div className="flex items-center justify-center gap-2 text-[10px] text-white/80">
+          <span className="rounded-full bg-[rgba(10,10,11,0.75)] px-2 py-0.5 font-mono text-[#34D399] backdrop-blur-[8px]">
+            {FRAMING_LABELS[framing]}
+          </span>
+          <span className="rounded-full bg-[rgba(10,10,11,0.75)] px-2.5 py-0.5 font-mono backdrop-blur-[8px]">
+            {activePose.expressionLabel}
+            {activePose.targetTiltDeg !== 0
+              ? ` · Tilt ${activePose.targetTiltDeg > 0 ? '+' : ''}${activePose.targetTiltDeg}°`
+              : ''}
+          </span>
+        </div>
+      )}
+
       {/* Row 1: 6 Pose Categories */}
       <div className="no-scrollbar flex items-center justify-start gap-1.5 overflow-x-auto sm:justify-center">
         {VIBES.map((item) => {
@@ -153,7 +197,7 @@ export function PoseVibeBar() {
         })}
       </div>
 
-      {/* Row 2: 100 Pose Outline Cards for the selected category */}
+      {/* Row 2: 100 Pose Outline Cards ordered by live detected framing */}
       <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
         {poses.map((pose, idx) => (
           <MiniPoseCard

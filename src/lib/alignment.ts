@@ -1,6 +1,6 @@
 import type { Landmark } from '@mediapipe/tasks-vision';
-import type { FaceBbox } from './facePipeline';
-import type { TemplatePoint } from './poseTemplates';
+import type { FaceBbox, FaceTelemetry } from './facePipeline';
+import type { ExpressionTarget, PoseTemplate, TemplatePoint } from './poseTemplates';
 
 // 12 core body joints: shoulders, elbows, wrists, hips, knees, ankles.
 export const CORE_JOINT_INDICES = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28] as const;
@@ -154,6 +154,67 @@ function isArmJointScorable(
     obs.y > 0.03 &&
     obs.y < 0.96
   );
+}
+
+export function isExpressionSatisfied(
+  face: FaceTelemetry | undefined,
+  target: ExpressionTarget,
+): boolean {
+  if (!face) return true;
+  switch (target) {
+    case 'smile':
+      return face.smile >= 0.25;
+    case 'smirk':
+      return face.smile >= 0.12;
+    case 'laugh':
+      return face.smile >= 0.30 || face.jawOpen >= 0.22;
+    case 'pout':
+      return face.pout >= 0.18;
+    case 'wink':
+      return face.wink;
+    case 'soft_gaze':
+      return face.smile < 0.40 && face.jawOpen < 0.25;
+  }
+}
+
+export function scoreFacePoseAndExpression(
+  face: FaceTelemetry | undefined,
+  template: PoseTemplate,
+): number {
+  if (!face) return 0;
+
+  const dx = Math.abs(face.centerX - template.centerX);
+  const posScore = Math.max(0, Math.min(100, (1 - dx / 0.28) * 100));
+
+  const tiltDelta = Math.abs(face.tiltDeg - template.targetTiltDeg);
+  const tiltScore = Math.max(0, Math.min(100, (1 - Math.max(0, tiltDelta - 4) / 22) * 100));
+
+  let exprScore = 60;
+  switch (template.targetExpression) {
+    case 'smile':
+      exprScore = Math.min(100, (face.smile / 0.28) * 100);
+      break;
+    case 'smirk':
+      exprScore = Math.min(100, (face.smile / 0.14) * 100);
+      break;
+    case 'laugh':
+      exprScore = Math.min(
+        100,
+        Math.max(face.smile / 0.32, face.jawOpen / 0.24) * 100,
+      );
+      break;
+    case 'pout':
+      exprScore = Math.min(100, (face.pout / 0.20) * 100);
+      break;
+    case 'wink':
+      exprScore = face.wink ? 100 : 45;
+      break;
+    case 'soft_gaze':
+      exprScore = face.smile < 0.38 ? 96 : 68;
+      break;
+  }
+
+  return Math.round(posScore * 0.30 + tiltScore * 0.35 + exprScore * 0.35);
 }
 
 export function scoreSelfiePerson(

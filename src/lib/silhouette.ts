@@ -75,26 +75,32 @@ export function drawBodySilhouette(
   const midShoulderY = (ly + ry) * 0.5;
 
   if (opts.mode === 'selfie') {
-    // Smooth human bust contour: oval head + neck + curved shoulder/torso arch.
+    // Smooth human bust contour: tilted oval head + neck + curved shoulder/torso arch.
     const headRx = shoulderWidthPx * 0.34;
     const headRy = shoulderWidthPx * 0.44;
     const headCx = nose ? nose.x * w : midShoulderX;
     const headCy = nose ? nose.y * h - headRy * 0.12 : midShoulderY - shoulderWidthPx * 0.55;
+    const lEar = landmarks[7];
+    const rEar = landmarks[8];
+    const headAngle =
+      lEar && rEar
+        ? Math.atan2(rEar.y * h - lEar.y * h, rEar.x * w - lEar.x * w)
+        : 0;
 
     // Subtle inner tint so the user sees the silhouette boundary clearly.
     if (!opts.dashed) {
       ctx.globalAlpha = opts.opacity * 0.14;
       ctx.beginPath();
-      ctx.ellipse(headCx, headCy, headRx, headRy, 0, 0, Math.PI * 2);
+      ctx.ellipse(headCx, headCy, headRx, headRy, headAngle, 0, Math.PI * 2);
       ctx.fill();
     }
 
     ctx.globalAlpha = Math.min(0.95, opts.opacity + 0.35);
     ctx.lineWidth = outlineWidth;
 
-    // Head oval outline.
+    // Head oval outline tilted to match the pose's target head angle.
     ctx.beginPath();
-    ctx.ellipse(headCx, headCy, headRx, headRy, 0, 0, Math.PI * 2);
+    ctx.ellipse(headCx, headCy, headRx, headRy, headAngle, 0, Math.PI * 2);
     ctx.stroke();
 
     // Neck + flowing shoulder & torso contour down to bottom of frame.

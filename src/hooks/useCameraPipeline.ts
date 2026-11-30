@@ -5,6 +5,7 @@ import {
   FACE_MODEL_DOWNLOAD_URL,
   loadFaceLandmarker,
   type FaceBbox,
+  type FaceTelemetry,
 } from '../lib/facePipeline';
 import { setCameraStreamsActive } from '../lib/networkCounter';
 import {
@@ -32,6 +33,7 @@ export function useCameraPipeline() {
   const eyesOpenRef = useRef<boolean[]>([]);
   const faceCentersRef = useRef<Array<{ x: number; y: number }>>([]);
   const faceBboxesRef = useRef<FaceBbox[]>([]);
+  const faceTelemetryRef = useRef<FaceTelemetry[]>([]);
   const maxSmileRef = useRef(0);
   const anchorRef = useRef<AnchorType | null>('bike');
   const activeTemplateRef = useRef<PoseTemplate | null>(null);
@@ -44,6 +46,7 @@ export function useCameraPipeline() {
   const captureControllerRef = useRef<CaptureController | null>(null);
 
   const shot = useAppStore((s) => s.shot);
+  const framing = useAppStore((s) => s.framing);
   const vibe = useAppStore((s) => s.vibe);
   const selectedPoseIndex = useAppStore((s) => s.selectedPoseIndex);
 
@@ -144,7 +147,6 @@ export function useCameraPipeline() {
 
       stopStream();
 
-      // Give mobile camera HAL ~80ms to release hardware before acquiring the opposite camera.
       if (hadStream) {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 80));
       }
@@ -314,7 +316,7 @@ export function useCameraPipeline() {
 
   const loopsActive = isReady && !error;
 
-  // Always keep the selected vibe + pose index active immediately on change.
+  // Always keep the selected vibe + framing + pose index active immediately on change.
   useEffect(() => {
     if (!loopsActive) return;
 
@@ -333,6 +335,7 @@ export function useCameraPipeline() {
         shot,
         vibe,
         selectedPoseIndex,
+        framing,
       );
     };
 
@@ -342,7 +345,7 @@ export function useCameraPipeline() {
       window.clearInterval(timer);
       activeTemplateRef.current = null;
     };
-  }, [loopsActive, shot, vibe, selectedPoseIndex]);
+  }, [loopsActive, shot, framing, vibe, selectedPoseIndex]);
 
   const triggerCapture = useCallback((isAuto = false) => {
     void captureControllerRef.current?.trigger(
@@ -377,6 +380,7 @@ export function useCameraPipeline() {
     eyesOpenRef,
     faceCentersRef,
     faceBboxesRef,
+    faceTelemetryRef,
     maxSmileRef,
     detectionFpsRef,
   });
@@ -387,6 +391,7 @@ export function useCameraPipeline() {
     videoDimsRef,
     poseLandmarksRef,
     faceBboxesRef,
+    faceTelemetryRef,
     activeTemplateRef,
     perPersonScoresRef,
     perPersonWorstJointsRef,
@@ -406,6 +411,7 @@ export function useCameraPipeline() {
     backlitUntilRef,
     eyesOpenRef,
     faceBboxesRef,
+    faceTelemetryRef,
     maxSmileRef,
     onAutoFire: handleAutoFire,
   });

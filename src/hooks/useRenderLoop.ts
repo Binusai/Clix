@@ -2,10 +2,11 @@ import { useEffect, type MutableRefObject } from 'react';
 import {
   fillSelfieWorstJoints,
   fillWorstJoints,
+  scoreFacePoseAndExpression,
   scorePerson,
   scoreSelfiePerson,
 } from '../lib/alignment';
-import type { FaceBbox } from '../lib/facePipeline';
+import type { FaceBbox, FaceTelemetry } from '../lib/facePipeline';
 import type { SmoothedPose } from '../lib/poseLandmarker';
 import type { PoseTemplate } from '../lib/poseTemplates';
 import { drawBodySilhouette } from '../lib/silhouette';
@@ -46,14 +47,14 @@ const GREEN: RgbColor = { r: 52, g: 211, b: 153 };
 
 function targetColorForScore(score: number, threshold: number): RgbColor {
   if (score >= threshold) return GREEN;
-  if (score >= 60) return AMBER;
+  if (score >= 58) return AMBER;
   return CYAN;
 }
 
 function targetOpacityForScore(score: number, threshold: number): number {
-  if (score >= threshold) return 0.55;
-  if (score >= 60) return 0.30;
-  return 0.15;
+  if (score >= threshold) return 0.65;
+  if (score >= 58) return 0.42;
+  return 0.30;
 }
 
 interface UseRenderLoopOptions {
@@ -62,6 +63,7 @@ interface UseRenderLoopOptions {
   videoDimsRef: MutableRefObject<{ width: number; height: number }>;
   poseLandmarksRef: MutableRefObject<SmoothedPose[]>;
   faceBboxesRef: MutableRefObject<FaceBbox[]>;
+  faceTelemetryRef: MutableRefObject<FaceTelemetry[]>;
   activeTemplateRef: MutableRefObject<PoseTemplate | null>;
   perPersonScoresRef: MutableRefObject<number[]>;
   perPersonWorstJointsRef: MutableRefObject<number[][]>;
@@ -76,6 +78,7 @@ export function useRenderLoop({
   videoDimsRef,
   poseLandmarksRef,
   faceBboxesRef,
+  faceTelemetryRef,
   activeTemplateRef,
   perPersonScoresRef,
   perPersonWorstJointsRef,
@@ -127,44 +130,57 @@ export function useRenderLoop({
       const ch = canvas.height;
       ctx.clearRect(0, 0, cw, ch);
 
-      const shot = useAppStore.getState().shot;
+      const { shot, framing } = useAppStore.getState();
       const isSelfie = shot === 'selfie';
       const matchThreshold = isSelfie ? 75 : 85;
       const colorStep = Math.min(1, deltaMs / 150);
 
       const poses = poseLandmarksRef.current;
+      const faces = faceTelemetryRef.current;
       const template = activeTemplateRef.current;
+      const trackedCount = Math.max(poses.length, faces.length);
 
       if (template) {
-        const scoredCount = Math.min(poses.length, template.people);
+        const scoredCount = Math.min(trackedCount, template.people);
         perPersonScoresRef.current.length = scoredCount;
         perPersonWorstJointsRef.current.length = scoredCount;
 
         for (let i = 0; i < scoredCount; i++) {
-          const observed = poses[i].landmarks;
+          const observed = poses[i]?.landmarks;
           const tplSkeleton = template.skeletons[i];
           if (!tplSkeleton) continue;
 
-          perPersonScoresRef.current[i] = isSelfie
-            ? scoreSelfiePerson(observed, tplSkeleton)
-            : scorePerson(observed, tplSkeleton);
-
-          if (!perPersonWorstJointsRef.current[i]) {
-            perPersonWorstJointsRef.current[i] = [];
-          }
-          if (isSelfie) {
-            fillSelfieWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
+          if (framing === 'face' || !observed) {
+            perPersonScoresRef.current[i] = scoreFacePoseAndExpression(
+              faces[i] ?? faces[0],
+              template,
+            );
+            if (!perPersonWorstJointsRef.current[i]) {
+              perPersonWorstJointsRef.current[i] = [];
+            }
+            perPersonWorstJointsRef.current[i].length = 0;
           } else {
-            fillWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
+            perPersonScoresRef.current[i] = isSelfie
+              ? scoreSelfiePerson(observed, tplSkeleton)
+              : scorePerson(observed, tplSkeleton);
+
+            if (!perPersonWorstJointsRef.current[i]) {
+              perPersonWorstJointsRef.current[i] = [];
+            }
+            if (isSelfie) {
+              fillSelfieWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
+            } else {
+              fillWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
+            }
           }
         }
 
-        // Draw clean body silhouettes ONLY for the template(s).
+        // Draw clean body/head outline ONLY for the template(s).
         for (let i = 0; i < template.people; i++) {
           const tplSkeleton = template.skeletons[i];
           if (!tplSkeleton) continue;
 
-          if (i < poses.length) {
+          if (i < trackedCount) {
             const score = perPersonScoresRef.current[i] ?? 0;
             const target = targetColorForScore(score, matchThreshold);
             const cur = slotColors[i];
@@ -183,13 +199,12 @@ export function useRenderLoop({
               dashed: false,
             });
           } else {
-            // Waiting ghost when template expects 2 people and only 1 is detected.
             drawBodySilhouette(ctx, tplSkeleton, cw, ch, {
               color: '#22D3EE',
-              opacity: 0.15,
+              opacity: 0.25,
               glow: true,
               mode: shot,
-              dashed: true,
+              dashed: i > 0,
             });
           }
         }
@@ -236,16 +251,16 @@ export function useRenderLoop({
       }
 
       if (ringAlpha > 0.005) {
-        const radius = Math.min(cw, ch) * 0.4;
+        const radius = Math.min(cw, ch) * 0.36;
         const cx = cw * 0.5;
-        const cy = ch * 0.5;
+        const cy = ch * 0.45;
 
         ctx.save();
         ctx.lineWidth = Math.max(3, Math.min(cw, ch) * 0.004);
         ctx.lineCap = 'round';
         ctx.globalAlpha = ringAlpha;
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.stroke();
@@ -280,6 +295,7 @@ export function useRenderLoop({
     videoDimsRef,
     poseLandmarksRef,
     faceBboxesRef,
+    faceTelemetryRef,
     activeTemplateRef,
     perPersonScoresRef,
     perPersonWorstJointsRef,

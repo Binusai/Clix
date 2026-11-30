@@ -18,6 +18,17 @@ export interface FaceBbox {
   maxY: number;
 }
 
+export interface FaceTelemetry {
+  tiltDeg: number;
+  yaw: number;
+  smile: number;
+  pout: number;
+  wink: boolean;
+  jawOpen: number;
+  centerX: number;
+  centerY: number;
+}
+
 export async function loadFaceLandmarker(): Promise<FaceLandmarker> {
   const vision = await FilesetResolver.forVisionTasks(POSE_WASM_BASE_PATH);
   const landmarker = await FaceLandmarker.createFromOptions(vision, {
@@ -138,6 +149,83 @@ export function extractFaceBboxes(
       outBboxes[i].minY = minY;
       outBboxes[i].maxX = maxX;
       outBboxes[i].maxY = maxY;
+    }
+  }
+}
+
+export function extractFaceTelemetry(
+  result: FaceLandmarkerResult,
+  outTelemetry: FaceTelemetry[],
+): void {
+  const faceCount = result.faceLandmarks.length;
+  outTelemetry.length = faceCount;
+
+  for (let i = 0; i < faceCount; i++) {
+    const lms = result.faceLandmarks[i];
+    const leftEye = lms[33];
+    const rightEye = lms[263];
+    const nose = lms[1] ?? lms[0];
+
+    let tiltDeg = 0;
+    let yaw = 0;
+    let centerX = nose?.x ?? 0.5;
+    let centerY = nose?.y ?? 0.4;
+
+    if (leftEye && rightEye) {
+      const dx = rightEye.x - leftEye.x;
+      const dy = rightEye.y - leftEye.y;
+      tiltDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      const eyeMidX = (leftEye.x + rightEye.x) * 0.5;
+      const eyeSpan = Math.max(0.02, Math.hypot(dx, dy));
+      if (nose) {
+        yaw = (nose.x - eyeMidX) / eyeSpan;
+      }
+    }
+
+    let smileLeft = 0;
+    let smileRight = 0;
+    let pucker = 0;
+    let blinkLeft = 0;
+    let blinkRight = 0;
+    let jawOpen = 0;
+
+    const cats = result.faceBlendshapes?.[i]?.categories;
+    if (cats) {
+      for (let c = 0; c < cats.length; c++) {
+        const cat = cats[c];
+        if (cat.categoryName === 'mouthSmileLeft') smileLeft = cat.score;
+        else if (cat.categoryName === 'mouthSmileRight') smileRight = cat.score;
+        else if (cat.categoryName === 'mouthPucker') pucker = cat.score;
+        else if (cat.categoryName === 'eyeBlinkLeft') blinkLeft = cat.score;
+        else if (cat.categoryName === 'eyeBlinkRight') blinkRight = cat.score;
+        else if (cat.categoryName === 'jawOpen') jawOpen = cat.score;
+      }
+    }
+
+    const smile = (smileLeft + smileRight) * 0.5;
+    const wink = Math.abs(blinkLeft - blinkRight) > 0.35;
+
+    if (!outTelemetry[i]) {
+      outTelemetry[i] = {
+        tiltDeg,
+        yaw,
+        smile,
+        pout: pucker,
+        wink,
+        jawOpen,
+        centerX,
+        centerY,
+      };
+    } else {
+      const t = outTelemetry[i];
+      t.tiltDeg = tiltDeg;
+      t.yaw = yaw;
+      t.smile = smile;
+      t.pout = pucker;
+      t.wink = wink;
+      t.jawOpen = jawOpen;
+      t.centerX = centerX;
+      t.centerY = centerY;
     }
   }
 }

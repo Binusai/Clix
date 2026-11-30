@@ -327,16 +327,28 @@ export class CaptureController {
   private burstTimers: number[] = [];
   private disposed = false;
 
-  private revokePreviousUrls(): void {
-    const { thumbnailUrl, multiShotUrls } = useAppStore.getState();
+  private revokeNonGalleryUrls(): void {
+    const { thumbnailUrl, multiShotUrls, galleryUrls } = useAppStore.getState();
+    const inGallery = new Set(galleryUrls);
     const seen = new Set<string>();
-    if (thumbnailUrl) {
+    if (thumbnailUrl && !inGallery.has(thumbnailUrl)) {
       URL.revokeObjectURL(thumbnailUrl);
       seen.add(thumbnailUrl);
     }
     for (let i = 0; i < multiShotUrls.length; i++) {
       const url = multiShotUrls[i];
-      if (!seen.has(url)) {
+      if (!seen.has(url) && !inGallery.has(url)) {
+        URL.revokeObjectURL(url);
+        seen.add(url);
+      }
+    }
+  }
+
+  private revokeAllUrls(): void {
+    const { thumbnailUrl, multiShotUrls, galleryUrls } = useAppStore.getState();
+    const seen = new Set<string>();
+    for (const url of [thumbnailUrl, ...multiShotUrls, ...galleryUrls]) {
+      if (url && !seen.has(url)) {
         URL.revokeObjectURL(url);
         seen.add(url);
       }
@@ -462,9 +474,10 @@ export class CaptureController {
         return;
       }
 
-      this.revokePreviousUrls();
+      this.revokeNonGalleryUrls();
       useAppStore.getState().setThumbnailUrl(shot1);
       useAppStore.getState().setMultiShotUrls([shot1, shot2, shot3]);
+      useAppStore.getState().addGalleryUrls([shot1]);
 
       if (isAuto) {
         voiceDirector.speak('done', { bypassGlobalCooldown: true });
@@ -530,7 +543,7 @@ export class CaptureController {
       this.lastBitmap.close();
       this.lastBitmap = null;
     }
-    this.revokePreviousUrls();
+    this.revokeAllUrls();
     useAppStore.getState().clearAll();
   }
 }

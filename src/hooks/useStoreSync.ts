@@ -5,7 +5,8 @@ import {
   createDirectorState,
   evaluateDirectorState,
 } from '../lib/directorState';
-import type { FaceBbox } from '../lib/facePipeline';
+import type { FaceBbox, FaceTelemetry } from '../lib/facePipeline';
+import { analyzeFraming, type FramingKind } from '../lib/framingAnalyzer';
 import type { SmoothedPose } from '../lib/poseLandmarker';
 import type { PoseTemplate } from '../lib/poseTemplates';
 import { detectShot } from '../lib/shotDetector';
@@ -22,6 +23,7 @@ import {
 const SYNC_INTERVAL_MS = 100;
 const EXPOSURE_INTERVAL_MS = 500;
 const SHOT_HYSTERESIS_TICKS = 30;
+const FRAMING_HYSTERESIS_TICKS = 8;
 const MANUAL_SHOT_OVERRIDE_MS = 30000;
 
 interface UseStoreSyncOptions {
@@ -35,6 +37,7 @@ interface UseStoreSyncOptions {
   backlitUntilRef: MutableRefObject<number>;
   eyesOpenRef: MutableRefObject<boolean[]>;
   faceBboxesRef: MutableRefObject<FaceBbox[]>;
+  faceTelemetryRef: MutableRefObject<FaceTelemetry[]>;
   maxSmileRef: MutableRefObject<number>;
   onAutoFire: () => void;
 }
@@ -74,6 +77,7 @@ export function useStoreSync({
   backlitUntilRef,
   eyesOpenRef,
   faceBboxesRef,
+  faceTelemetryRef,
   maxSmileRef,
   onAutoFire,
 }: UseStoreSyncOptions): void {
@@ -82,6 +86,10 @@ export function useStoreSync({
   const luminanceRef = useRef({ frameLum: 128, faceLum: 128 });
   const shotCandidateRef = useRef<{ shot: ShotType | null; ticks: number }>({
     shot: null,
+    ticks: 0,
+  });
+  const framingCandidateRef = useRef<{ framing: FramingKind | null; ticks: number }>({
+    framing: null,
     ticks: 0,
   });
 
@@ -105,12 +113,38 @@ export function useStoreSync({
       }
 
       const poses = poseLandmarksRef.current;
+      const faces = faceTelemetryRef.current;
       const posesCount = poses.length;
+      const trackedCount = Math.max(posesCount, faces.length);
       const scores = perPersonScoresRef.current;
       const worstJoints = perPersonWorstJointsRef.current;
-      const count = Math.min(posesCount, scores.length);
+      const count = Math.min(trackedCount, scores.length);
 
       const store = useAppStore.getState();
+
+      poseOnlyScratch.length = posesCount;
+      for (let i = 0; i < posesCount; i++) {
+        poseOnlyScratch[i] = poses[i].landmarks;
+      }
+
+      // Update live framing classification (face / half / sitting / full) with 800ms hysteresis.
+      const detectedFraming = analyzeFraming(poseOnlyScratch, faceBboxesRef.current);
+      if (detectedFraming !== store.framing) {
+        if (framingCandidateRef.current.framing === detectedFraming) {
+          framingCandidateRef.current.ticks += 1;
+        } else {
+          framingCandidateRef.current.framing = detectedFraming;
+          framingCandidateRef.current.ticks = 1;
+        }
+        if (framingCandidateRef.current.ticks >= FRAMING_HYSTERESIS_TICKS) {
+          framingCandidateRef.current.framing = null;
+          framingCandidateRef.current.ticks = 0;
+          store.setFraming(detectedFraming);
+        }
+      } else {
+        framingCandidateRef.current.framing = null;
+        framingCandidateRef.current.ticks = 0;
+      }
 
       // Auto-detect shot type ONLY when platform supports multiple shots (mobile).
       if (store.availableShots.length > 1) {
@@ -119,10 +153,6 @@ export function useStoreSync({
           now - store.lastManualShotChangeAt < MANUAL_SHOT_OVERRIDE_MS;
 
         if (!manualShotOverride && video && video.videoHeight > 0) {
-          poseOnlyScratch.length = posesCount;
-          for (let i = 0; i < posesCount; i++) {
-            poseOnlyScratch[i] = poses[i].landmarks;
-          }
           const detected = detectShot(
             poseOnlyScratch,
             faceBboxesRef.current,
@@ -181,6 +211,7 @@ export function useStoreSync({
         ringProgress: ringProgressRef.current,
         eyesOpen: eyesOpenRef.current,
         faceBboxes: faceBboxesRef.current,
+        faceTelemetry: faces,
         maxSmile: maxSmileRef.current,
         frameLum: luminanceRef.current.frameLum,
         faceLum: luminanceRef.current.faceLum,
@@ -190,6 +221,7 @@ export function useStoreSync({
         isCapturing: latestStore.isCapturing,
         mode: latestStore.mode,
         shot: latestStore.shot,
+        framing: latestStore.framing,
         autoFireEnabled: latestStore.autoFireEnabled,
         lastManualModeChangeAt: latestStore.lastManualModeChangeAt,
         now,
@@ -219,12 +251,28 @@ export function useStoreSync({
       }
 
       if (decision.cue) {
-        voiceDirector.speak(decision.cue);
+        voiceDirector.speak(decision.cue, { overrideText: decision.cueText });
       }
 
       let banner: string | null = null;
-      if (decision.cue === 'smile') {
-        banner = 'Smile!';
+      if (decision.cueText) {
+        banner = decision.cueText;
+      } else if (decision.cue === 'smile') {
+        banner = 'Give a warm smile';
+      } else if (decision.cue === 'smirk') {
+        banner = 'Micro-smirk';
+      } else if (decision.cue === 'pout') {
+        banner = 'Gen-Z pout';
+      } else if (decision.cue === 'wink') {
+        banner = 'Playful wink';
+      } else if (decision.cue === 'laugh') {
+        banner = 'Candid laugh!';
+      } else if (decision.cue === 'soft_gaze') {
+        banner = 'Soft relaxed gaze';
+      } else if (decision.cue === 'shift_left') {
+        banner = 'Shift slightly left';
+      } else if (decision.cue === 'shift_right') {
+        banner = 'Shift slightly right';
       } else if (allMatchedNow) {
         banner = 'Hold that...';
       } else if (decision.cue === 'backlit') {
@@ -259,6 +307,7 @@ export function useStoreSync({
       }
       wasAllMatchedRef.current = false;
       shotCandidateRef.current = { shot: null, ticks: 0 };
+      framingCandidateRef.current = { framing: null, ticks: 0 };
     };
   }, [
     active,
@@ -271,6 +320,7 @@ export function useStoreSync({
     backlitUntilRef,
     eyesOpenRef,
     faceBboxesRef,
+    faceTelemetryRef,
     maxSmileRef,
     onAutoFire,
   ]);

@@ -26,6 +26,13 @@ export type CueId =
   | 'tilt_right'
   | 'hand_face'
   | 'smile'
+  | 'smirk'
+  | 'soft_gaze'
+  | 'pout'
+  | 'wink'
+  | 'laugh'
+  | 'shift_left'
+  | 'shift_right'
   | 'look_cam'
   | 'turn_shoulder'
   | 'backlit';
@@ -47,42 +54,64 @@ const CUE_TEXT: Record<CueId, string> = {
   aligned2: 'Perfect. Hold.',
   capturing: 'Taking the shot.',
   done: 'Got it.',
-  rescue: 'Almost there. Look at the camera and relax your shoulders.',
+  rescue: 'Almost there. Relax your shoulders and hold.',
   come_closer: 'Come a little closer.',
   step_back: 'Step back just a touch.',
   chin_down: 'Chin down a little.',
   chin_up: 'Chin up a little.',
   tilt_left: 'Tilt your head slightly left.',
   tilt_right: 'Tilt your head slightly right.',
-  hand_face: 'Bring your hand up near your face.',
-  smile: 'Smile.',
-  look_cam: 'Look at the camera.',
-  turn_shoulder: 'Turn your shoulder slightly.',
+  hand_face: 'Bring your hand up to match the pose.',
+  smile: 'Give a warm smile.',
+  smirk: 'Give a subtle smirk.',
+  soft_gaze: 'Soft relaxed gaze.',
+  pout: 'Give a slight pout.',
+  wink: 'Give a playful wink.',
+  laugh: 'Candid laugh.',
+  shift_left: 'Move slightly to the left third.',
+  shift_right: 'Move slightly to the right third.',
+  look_cam: 'Look toward the lens.',
+  turn_shoulder: 'Angle your shoulders slightly.',
   backlit: 'The light is behind you — turn toward the light.',
 };
 
 const PER_CUE_COOLDOWN_MS = 3000;
-const GLOBAL_COOLDOWN_MS = 1500;
+const GLOBAL_COOLDOWN_MS = 1600;
 
 class VoiceDirector {
   private lastGlobalSpokenAt = 0;
-  private lastCueSpokenAt = new Map<CueId, number>();
+  private lastCueSpokenAt = new Map<string, number>();
   private lastCueId: CueId | null = null;
   private cachedVoice: SpeechSynthesisVoice | null = null;
+  private pendingTimer: number | null = null;
+  private unlocked = false;
 
   constructor() {
-    this.prewarm();
+    this.installUnlockHook();
   }
 
-  private prewarm(): void {
+  private installUnlockHook(): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const onGesture = () => {
+      this.unlock();
+    };
+    window.addEventListener('pointerdown', onGesture, { once: true, passive: true });
+    window.addEventListener('keydown', onGesture, { once: true, passive: true });
+  }
+
+  unlock(): void {
+    if (this.unlocked || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return;
+    }
+    this.unlocked = true;
     try {
-      const u = new SpeechSynthesisUtterance('');
+      const u = new SpeechSynthesisUtterance(' ');
       u.volume = 0;
+      u.rate = 2;
       window.speechSynthesis.speak(u);
-      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
     } catch {
-      // Ignore speechSynthesis prewarm failures on restricted browsers.
+      // Ignore browser speechSynthesis errors.
     }
   }
 
@@ -95,7 +124,7 @@ class VoiceDirector {
 
     const enUs = voices.filter((v) => v.lang.toLowerCase().startsWith('en-us'));
     const natural = enUs.find((v) =>
-      /natural|google|microsoft|neural/i.test(v.name),
+      /natural|google|microsoft|neural|samantha/i.test(v.name),
     );
     this.cachedVoice =
       natural ?? enUs[0] ?? voices.find((v) => v.lang.startsWith('en')) ?? voices[0];
@@ -103,11 +132,15 @@ class VoiceDirector {
   }
 
   cancel(): void {
+    if (this.pendingTimer !== null) {
+      window.clearTimeout(this.pendingTimer);
+      this.pendingTimer = null;
+    }
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
   }
 
-  speak(cueId: CueId, options?: { bypassGlobalCooldown?: boolean }): boolean {
+  speak(cueId: CueId, options?: { bypassGlobalCooldown?: boolean; overrideText?: string }): boolean {
     if (useAppStore.getState().mode === 'assisted') return false;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
 
@@ -118,19 +151,33 @@ class VoiceDirector {
       return false;
     }
 
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(CUE_TEXT[cueId]);
-      const voice = this.pickVoice();
-      if (voice) utterance.voice = voice;
-      utterance.rate = 1.0;
-      utterance.pitch = 1.0;
-      utterance.volume = 1.0;
+    const text = options?.overrideText ?? CUE_TEXT[cueId];
+    this.lastGlobalSpokenAt = now;
+    this.lastCueSpokenAt.set(cueId, now);
+    this.lastCueId = cueId;
 
-      window.speechSynthesis.speak(utterance);
-      this.lastGlobalSpokenAt = now;
-      this.lastCueSpokenAt.set(cueId, now);
-      this.lastCueId = cueId;
+    try {
+      if (this.pendingTimer !== null) {
+        window.clearTimeout(this.pendingTimer);
+      }
+      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+
+      // Small 40ms gap after cancel() prevents Chrome from silently dropping the new utterance.
+      this.pendingTimer = window.setTimeout(() => {
+        this.pendingTimer = null;
+        if (useAppStore.getState().mode === 'assisted') return;
+        const utterance = new SpeechSynthesisUtterance(text);
+        const voice = this.pickVoice();
+        if (voice) utterance.voice = voice;
+        utterance.rate = 1.02;
+        utterance.pitch = 1.0;
+        utterance.volume = 1.0;
+        window.speechSynthesis.speak(utterance);
+      }, 40);
+
       return true;
     } catch {
       return false;

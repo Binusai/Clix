@@ -6,12 +6,12 @@ export function CaptureOverlay() {
   const isCapturing = useAppStore((s) => s.isCapturing);
   const thumbnailUrl = useAppStore((s) => s.thumbnailUrl);
   const multiShotUrls = useAppStore((s) => s.multiShotUrls);
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const galleryUrls = useAppStore((s) => s.galleryUrls);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   if (!thumbnailUrl) return null;
 
-  const activePreviewUrl =
-    previewIndex !== null ? (multiShotUrls[previewIndex] ?? thumbnailUrl) : null;
+  const stripUrls = galleryUrls.length > 0 ? galleryUrls : multiShotUrls;
 
   return (
     <>
@@ -53,8 +53,8 @@ export function CaptureOverlay() {
       ) : (
         <button
           type="button"
-          onClick={() => setPreviewIndex(0)}
-          aria-label="View captured photo"
+          onClick={() => setPreviewUrl(thumbnailUrl)}
+          aria-label="Open gallery preview"
           className="fixed bottom-4 left-4 z-20 h-14 w-14 overflow-hidden rounded-[8px] border border-white/25 p-0"
         >
           <img
@@ -62,38 +62,80 @@ export function CaptureOverlay() {
             alt=""
             className="h-full w-full object-cover"
           />
+          {galleryUrls.length > 1 && (
+            <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 font-mono text-[9px] text-white">
+              {galleryUrls.length}
+            </span>
+          )}
         </button>
       )}
 
-      {activePreviewUrl && !isCapturing && (
+      {previewUrl && !isCapturing && (
         <div
-          onClick={() => setPreviewIndex(null)}
+          onClick={() => setPreviewUrl(null)}
           className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#0A0A0B] p-4"
         >
           <img
-            src={activePreviewUrl}
+            src={previewUrl}
             alt=""
-            className="max-h-[78vh] w-full object-contain"
+            className="max-h-[70vh] w-full object-contain"
           />
-          {multiShotUrls.length > 0 && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="mt-4 flex items-center gap-2"
-            >
-              {multiShotUrls.map((url, idx) => (
-                <button
-                  key={url}
-                  type="button"
-                  onClick={() => setPreviewIndex(idx)}
-                  className={`h-16 w-16 overflow-hidden rounded-[6px] border-2 p-0 ${
-                    previewIndex === idx ? 'border-[#22D3EE]' : 'border-white/20'
-                  }`}
-                >
-                  <img src={url} alt="" className="h-full w-full object-cover" />
-                </button>
-              ))}
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mt-4 flex flex-col items-center gap-3"
+          >
+            {multiShotUrls.length > 0 && (
+              <div className="flex items-center gap-2">
+                {multiShotUrls.map((url) => (
+                  <button
+                    key={url}
+                    type="button"
+                    onClick={() => setPreviewUrl(url)}
+                    className={`h-14 w-14 overflow-hidden rounded-[6px] border-2 p-0 ${
+                      previewUrl === url ? 'border-[#22D3EE]' : 'border-white/20'
+                    }`}
+                  >
+                    <img src={url} alt="" className="h-full w-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {stripUrls.length > 1 && (
+              <div className="no-scrollbar flex max-w-[90vw] items-center gap-2 overflow-x-auto">
+                {stripUrls.map((url) => (
+                  <button
+                    key={url}
+                    type="button"
+                    onClick={() => setPreviewUrl(url)}
+                    className={`h-12 w-12 shrink-0 overflow-hidden rounded-[6px] border p-0 ${
+                      previewUrl === url ? 'border-[#34D399]' : 'border-white/15'
+                    }`}
+                  >
+                    <img src={url} alt="" className="h-full w-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-3">
+              <a
+                href={previewUrl}
+                download="clix-photo.jpg"
+                className="rounded-full bg-[#22D3EE] px-5 py-2 text-xs font-medium text-[#0A0A0B]"
+              >
+                Save Photo
+              </a>
+              <button
+                type="button"
+                onClick={() => setPreviewUrl(null)}
+                className="rounded-full border border-white/20 px-5 py-2 text-xs text-white"
+              >
+                Close
+              </button>
             </div>
-          )}
+          </div>
         </div>
       )}
     </>

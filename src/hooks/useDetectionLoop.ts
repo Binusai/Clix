@@ -9,8 +9,10 @@ import {
   extractEyesOpen,
   extractFaceBboxes,
   extractFaceCenters,
+  extractFaceTelemetry,
   extractMaxSmile,
   type FaceBbox,
+  type FaceTelemetry,
 } from '../lib/facePipeline';
 import { bumpFramesProcessed } from '../lib/networkCounter';
 import type { SmoothedPose } from '../lib/poseLandmarker';
@@ -28,6 +30,7 @@ interface UseDetectionLoopOptions {
   eyesOpenRef: MutableRefObject<boolean[]>;
   faceCentersRef: MutableRefObject<Array<{ x: number; y: number }>>;
   faceBboxesRef: MutableRefObject<FaceBbox[]>;
+  faceTelemetryRef: MutableRefObject<FaceTelemetry[]>;
   maxSmileRef: MutableRefObject<number>;
   detectionFpsRef: MutableRefObject<number>;
 }
@@ -55,6 +58,7 @@ export function useDetectionLoop({
   eyesOpenRef,
   faceCentersRef,
   faceBboxesRef,
+  faceTelemetryRef,
   maxSmileRef,
   detectionFpsRef,
 }: UseDetectionLoopOptions): void {
@@ -128,6 +132,7 @@ export function useDetectionLoop({
         extractEyesOpen(faceResult, eyesOpenRef.current);
         extractFaceCenters(faceResult, faceCentersRef.current);
         extractFaceBboxes(faceResult, faceBboxesRef.current);
+        extractFaceTelemetry(faceResult, faceTelemetryRef.current);
         maxSmileRef.current = extractMaxSmile(faceResult);
       }
 
@@ -155,6 +160,7 @@ export function useDetectionLoop({
     eyesOpenRef,
     faceCentersRef,
     faceBboxesRef,
+    faceTelemetryRef,
     maxSmileRef,
     detectionFpsRef,
   ]);

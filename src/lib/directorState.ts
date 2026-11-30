@@ -1,7 +1,9 @@
 import type { AppMode, PersonHint, PersonStatus, ShotType } from '../store/useAppStore';
-import type { FaceBbox } from './facePipeline';
+import { isExpressionSatisfied } from './alignment';
+import type { FaceBbox, FaceTelemetry } from './facePipeline';
+import type { FramingKind } from './framingAnalyzer';
 import type { SmoothedPose } from './poseLandmarker';
-import type { PoseTemplate } from './poseTemplates';
+import type { ExpressionTarget, PoseTemplate } from './poseTemplates';
 import type { CueId } from './voiceDirector';
 
 export interface DirectorMutableState {
@@ -21,6 +23,7 @@ export interface DirectorInput {
   ringProgress: number;
   eyesOpen: boolean[];
   faceBboxes: FaceBbox[];
+  faceTelemetry: FaceTelemetry[];
   maxSmile: number;
   frameLum: number;
   faceLum: number;
@@ -30,6 +33,7 @@ export interface DirectorInput {
   isCapturing: boolean;
   mode: AppMode;
   shot: ShotType;
+  framing: FramingKind;
   autoFireEnabled: boolean;
   lastManualModeChangeAt: number;
   now: number;
@@ -38,6 +42,7 @@ export interface DirectorInput {
 
 export interface DirectorOutput {
   cue: CueId | null;
+  cueText?: string;
   shouldAutoFire: boolean;
   isRescue: boolean;
   isBacklit: boolean;
@@ -64,6 +69,23 @@ function hintToCue(hint: PersonHint): CueId {
       return 'head';
     default:
       return 'arms';
+  }
+}
+
+function expressionToCue(target: ExpressionTarget): CueId {
+  switch (target) {
+    case 'smile':
+      return 'smile';
+    case 'smirk':
+      return 'smirk';
+    case 'soft_gaze':
+      return 'soft_gaze';
+    case 'pout':
+      return 'pout';
+    case 'wink':
+      return 'wink';
+    case 'laugh':
+      return 'laugh';
   }
 }
 
@@ -129,6 +151,7 @@ export function evaluateDirectorState({
   ringProgress,
   eyesOpen,
   faceBboxes,
+  faceTelemetry,
   maxSmile,
   frameLum,
   faceLum,
@@ -138,6 +161,7 @@ export function evaluateDirectorState({
   isCapturing,
   mode,
   shot,
+  framing,
   autoFireEnabled,
   lastManualModeChangeAt,
   now,
@@ -238,17 +262,70 @@ export function evaluateDirectorState({
     state.noSmileSince = null;
   }
 
-  // c. Ring complete + eyes open + autoFireEnabled -> auto-fire (both solo and assisted).
+  const face0 = faceTelemetry[0];
+  const exprSatisfied =
+    framing !== 'face' ||
+    !activeTemplate ||
+    isExpressionSatisfied(face0, activeTemplate.targetExpression);
+
+  // c. Ring complete + eyes open + expression satisfied + autoFireEnabled -> auto-fire.
   if (
     autoFireEnabled &&
     ringProgress >= 0.95 &&
     allEyesOpen &&
+    exprSatisfied &&
     !isCapturing &&
     now - state.lastAutoFireAt >= AUTO_FIRE_DEBOUNCE_MS
   ) {
     state.lastAutoFireAt = now;
     state.enteredAt = now;
     return { cue: null, shouldAutoFire: true, isRescue: false, isBacklit: false, nextMode };
+  }
+
+  // Face-only framing: focus purely on head position, head tilt degrees, and facial expression.
+  if (framing === 'face' && activeTemplate && face0) {
+    const dx = face0.centerX - activeTemplate.centerX;
+    if (Math.abs(dx) > 0.14) {
+      const cue = dx > 0 ? 'shift_left' : 'shift_right';
+      return { cue, shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
+    }
+
+    const tiltDiff = activeTemplate.targetTiltDeg - face0.tiltDeg;
+    if (Math.abs(tiltDiff) > 6) {
+      const deg = Math.round(Math.abs(tiltDiff));
+      const dir = tiltDiff > 0 ? 'right' : 'left';
+      return {
+        cue: tiltDiff > 0 ? 'tilt_right' : 'tilt_left',
+        cueText: `Tilt head ${deg} degrees ${dir}.`,
+        shouldAutoFire: false,
+        isRescue: false,
+        isBacklit: false,
+        nextMode,
+      };
+    }
+
+    if (!allEyesOpen && activeTemplate.targetExpression !== 'wink') {
+      return { cue: 'eyes_closed', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
+    }
+
+    if (!exprSatisfied) {
+      return {
+        cue: expressionToCue(activeTemplate.targetExpression),
+        shouldAutoFire: false,
+        isRescue: false,
+        isBacklit: false,
+        nextMode,
+      };
+    }
+
+    state.alignedToggle = !state.alignedToggle;
+    return {
+      cue: state.alignedToggle ? 'aligned' : 'aligned2',
+      shouldAutoFire: false,
+      isRescue: false,
+      isBacklit: false,
+      nextMode,
+    };
   }
 
   // h. Rescue mode after 12s without alignment.
@@ -258,15 +335,15 @@ export function evaluateDirectorState({
     return { cue: 'rescue', shouldAutoFire: false, isRescue: true, isBacklit: false, nextMode };
   }
 
-  // Selfie-specific distance, edge, smile, and joint cues.
+  // Selfie half-body cues.
   if (shot === 'selfie') {
     for (let i = 0; i < faceBboxes.length; i++) {
       const box = faceBboxes[i];
       const h = box.maxY - box.minY;
-      if (h < 0.15) {
+      if (h < 0.12) {
         return { cue: 'come_closer', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
       }
-      if (h > 0.65 || box.minX <= 0.01 || box.maxX >= 0.99 || box.minY <= 0.01 || box.maxY >= 0.99) {
+      if (h > 0.72 || box.minX <= 0.01 || box.maxX >= 0.99 || box.minY <= 0.01 || box.maxY >= 0.99) {
         return { cue: 'step_back', shouldAutoFire: false, isRescue: false, isBacklit: false, nextMode };
       }
     }
@@ -302,7 +379,7 @@ export function evaluateDirectorState({
     };
   }
 
-  // Full-body cues.
+  // Full-body / sitting cues.
   const lowPerson = perPersonStatus.find((p) => p.score < 60);
   if (lowPerson) {
     return {
