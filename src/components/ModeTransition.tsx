@@ -19,14 +19,14 @@ export function ModeTransition() {
 
   if (visibleKey === 0) return null;
 
-  const isAssisted = mode === 'assisted';
+  const isHumanMode = mode === 'assisted';
 
   return (
     <div
       key={visibleKey}
       className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-center gap-3"
     >
-      {isAssisted ? (
+      {isHumanMode ? (
         <>
           <motion.div
             initial={{ opacity: 1 }}
@@ -40,7 +40,7 @@ export function ModeTransition() {
             transition={{ duration: 0.4, times: [0, 0.3, 1], ease: 'easeOut' }}
             className="font-mono text-[12px] text-white/70"
           >
-            Silent mode
+            Human Mode (Silent)
           </motion.span>
         </>
       ) : (
@@ -57,7 +57,7 @@ export function ModeTransition() {
             transition={{ duration: 0.5, times: [0, 0.4, 1], ease: 'easeOut' }}
             className="font-mono text-[12px] text-white/70"
           >
-            Voice director on
+            AI Mode (Voice Director)
           </motion.span>
         </>
       )}

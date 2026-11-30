@@ -58,7 +58,7 @@ export function PerPersonPills() {
   if (perPersonStatus.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed bottom-6 left-6 z-20 flex flex-col gap-[6px]">
+    <div className="pointer-events-none fixed left-4 top-14 z-20 flex flex-col gap-[6px] sm:bottom-6 sm:left-6 sm:top-auto">
       {perPersonStatus.map((p) => (
         <PersonPill
           key={p.id}

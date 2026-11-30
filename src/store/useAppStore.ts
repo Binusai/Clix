@@ -3,6 +3,13 @@ import { availableShots, defaultShot } from './platformAccessor';
 
 export type AppMode = 'solo' | 'assisted';
 export type ShotType = 'full' | 'selfie';
+export type PoseVibe =
+  | 'professional'
+  | 'friends'
+  | 'casual'
+  | 'romantic'
+  | 'nature'
+  | 'aesthetic';
 export type PersonHint = 'matched' | 'arms' | 'legs' | 'torso' | 'head' | 'adjust';
 export type PersonState = 'idle' | 'adjust' | 'matched';
 
@@ -28,6 +35,7 @@ const initialShot: ShotType = initialAvailableShots.includes(defaultShot())
 interface AppState {
   mode: AppMode;
   shot: ShotType;
+  vibe: PoseVibe;
   availableShots: ShotType[];
   autoFireEnabled: boolean;
   lastModeChangeAt: number;
@@ -44,6 +52,8 @@ interface AppState {
   multiShotUrls: string[];
   setMode: (mode: AppMode, isManual?: boolean) => void;
   setShot: (shot: ShotType, isManual?: boolean) => void;
+  setVibe: (vibe: PoseVibe) => void;
+  setAvailableShots: (shots: ShotType[]) => void;
   setAutoFireEnabled: (autoFireEnabled: boolean) => void;
   setIsCapturing: (isCapturing: boolean) => void;
   setShowBacklitHint: (showBacklitHint: boolean) => void;
@@ -62,6 +72,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   mode: 'solo',
   shot: initialShot,
+  vibe: 'casual',
   availableShots: initialAvailableShots,
   autoFireEnabled: true,
   lastModeChangeAt: 0,
@@ -97,6 +108,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       shot,
       ...(shot !== prevShot ? { lastShotChangeAt: now } : {}),
       ...(isManual ? { lastManualShotChangeAt: now } : {}),
+    });
+  },
+  setVibe: (vibe) => set({ vibe }),
+  setAvailableShots: (shots) => {
+    const current = get().shot;
+    set({
+      availableShots: shots,
+      shot: shots.includes(current) ? current : shots[0],
     });
   },
   setAutoFireEnabled: (autoFireEnabled) => set({ autoFireEnabled }),

@@ -7,6 +7,7 @@ import { ControlBar } from './components/ControlBar';
 import { Loader } from './components/Loader';
 import { ModeTransition } from './components/ModeTransition';
 import { PerPersonPills } from './components/PerPersonPills';
+import { PoseVibeBar } from './components/PoseVibeBar';
 import { PrivacyPanel } from './components/PrivacyPanel';
 import { ShutterButton } from './components/ShutterButton';
 import { TrustBadge } from './components/TrustBadge';
@@ -93,6 +94,7 @@ export default function App() {
           <BacklitHint />
           <CaptureScorecard />
           <PerPersonPills />
+          <PoseVibeBar />
           <ControlBar />
           <ShutterButton onCapture={triggerCapture} />
           <ModeTransition />

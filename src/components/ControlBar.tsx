@@ -11,27 +11,27 @@ export function ControlBar() {
   const setAutoFireEnabled = useAppStore((s) => s.setAutoFireEnabled);
 
   const isSelfie = shot === 'selfie';
-  const isSilent = mode === 'assisted';
+  const isHumanMode = mode === 'assisted';
   const showShotPill = availableShots.length > 1;
 
   return (
-    <div className="fixed bottom-[84px] left-1/2 z-20 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
+    <div className="fixed bottom-[76px] left-1/2 z-20 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center justify-center gap-1.5">
       {showShotPill && (
         <button
           type="button"
           onClick={() => setShot(isSelfie ? 'full' : 'selfie', true)}
-          className="flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] text-white backdrop-blur-[8px]"
+          className="flex h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-2.5 text-[12px] text-white backdrop-blur-[8px]"
         >
           <span>{isSelfie ? '🤳' : '📷'}</span>
-          <span>{isSelfie ? 'Selfie' : 'Full'}</span>
+          <span>{isSelfie ? 'Selfie' : 'Back'}</span>
         </button>
       )}
 
       <motion.button
         type="button"
-        onClick={() => setMode(isSilent ? 'solo' : 'assisted', true)}
+        onClick={() => setMode(isHumanMode ? 'solo' : 'assisted', true)}
         animate={{
-          color: isSilent ? 'rgba(255, 255, 255, 0.7)' : '#FFFFFF',
+          color: isHumanMode ? 'rgba(255, 255, 255, 0.85)' : '#FFFFFF',
         }}
         transition={{
           type: 'spring',
@@ -39,10 +39,10 @@ export function ControlBar() {
           damping: 30,
           duration: 0.15,
         }}
-        className="flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] backdrop-blur-[8px]"
+        className="flex h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-2.5 text-[12px] backdrop-blur-[8px]"
       >
-        <span>{isSilent ? '🔇' : '🔊'}</span>
-        <span>{isSilent ? 'Silent' : 'Voice'}</span>
+        <span>{isHumanMode ? '🧑' : '🤖'}</span>
+        <span>{isHumanMode ? 'Human Mode' : 'AI Mode'}</span>
       </motion.button>
 
       <motion.button
@@ -57,7 +57,7 @@ export function ControlBar() {
           damping: 30,
           duration: 0.15,
         }}
-        className="flex h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] backdrop-blur-[8px]"
+        className="flex h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-2.5 text-[12px] backdrop-blur-[8px]"
       >
         <motion.span
           animate={{

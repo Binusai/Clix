@@ -14,7 +14,7 @@ function dist(a: TemplatePoint, b: TemplatePoint): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
-function drawLimb(
+function strokeSegment(
   ctx: CanvasRenderingContext2D,
   a: PointLike,
   b: PointLike,
@@ -31,6 +31,26 @@ function drawLimb(
   ctx.beginPath();
   ctx.moveTo(a.x * w, a.y * h);
   ctx.lineTo(b.x * w, b.y * h);
+  ctx.stroke();
+}
+
+function drawTorsoOutline(
+  ctx: CanvasRenderingContext2D,
+  lShoulder: TemplatePoint,
+  rShoulder: TemplatePoint,
+  lHip: TemplatePoint,
+  rHip: TemplatePoint,
+  w: number,
+  h: number,
+  strokeW: number,
+): void {
+  ctx.lineWidth = strokeW;
+  ctx.beginPath();
+  ctx.moveTo(lShoulder.x * w, lShoulder.y * h);
+  ctx.lineTo(rShoulder.x * w, rShoulder.y * h);
+  ctx.lineTo(rHip.x * w, rHip.y * h);
+  ctx.lineTo(lHip.x * w, lHip.y * h);
+  ctx.closePath();
   ctx.stroke();
 }
 
@@ -51,6 +71,8 @@ export function drawBodySilhouette(
   );
   if (shoulderWidthPx < 4) return;
 
+  const outlineWidth = Math.max(3, Math.min(8, shoulderWidthPx * 0.045));
+
   ctx.save();
   ctx.strokeStyle = opts.color;
   ctx.fillStyle = opts.color;
@@ -63,71 +85,64 @@ export function drawBodySilhouette(
     ctx.shadowColor = opts.color;
   }
 
-  if (opts.dashed) {
-    ctx.setLineDash([6, 6]);
-  } else {
-    ctx.setLineDash([]);
-  }
+  ctx.setLineDash(opts.dashed ? [8, 8] : []);
 
   const nose = landmarks[0];
 
   if (opts.mode === 'selfie') {
     if (nose) {
-      const headRadius = shoulderWidthPx * 0.75;
+      const headRadius = shoulderWidthPx * 0.62;
+      ctx.lineWidth = outlineWidth;
       ctx.beginPath();
       ctx.arc(nose.x * w, nose.y * h, headRadius, 0, Math.PI * 2);
-      if (opts.dashed) {
-        ctx.lineWidth = Math.max(2, shoulderWidthPx * 0.06);
-        ctx.stroke();
-      } else {
-        ctx.fill();
-      }
+      ctx.stroke();
     }
 
-    drawLimb(ctx, lShoulder, rShoulder, w, h, shoulderWidthPx * 0.5);
-    drawLimb(ctx, landmarks[11], landmarks[13], w, h, shoulderWidthPx * 0.28, true);
-    drawLimb(ctx, landmarks[12], landmarks[14], w, h, shoulderWidthPx * 0.28, true);
-    drawLimb(ctx, landmarks[13], landmarks[15], w, h, shoulderWidthPx * 0.24, true);
-    drawLimb(ctx, landmarks[14], landmarks[16], w, h, shoulderWidthPx * 0.24, true);
+    // Smooth shoulder arch + arms outline (hollow so the face & body show inside).
+    const shoulderMidX = (lShoulder.x + rShoulder.x) * 0.5 * w;
+    const shoulderMidY = (lShoulder.y + rShoulder.y) * 0.5 * h - shoulderWidthPx * 0.08;
+    ctx.lineWidth = outlineWidth * 1.15;
+    ctx.beginPath();
+    ctx.moveTo(lShoulder.x * w, lShoulder.y * h);
+    ctx.quadraticCurveTo(shoulderMidX, shoulderMidY, rShoulder.x * w, rShoulder.y * h);
+    ctx.stroke();
+
+    const armWidth = outlineWidth * 1.1;
+    strokeSegment(ctx, landmarks[11], landmarks[13], w, h, armWidth, true);
+    strokeSegment(ctx, landmarks[12], landmarks[14], w, h, armWidth, true);
+    strokeSegment(ctx, landmarks[13], landmarks[15], w, h, armWidth, true);
+    strokeSegment(ctx, landmarks[14], landmarks[16], w, h, armWidth, true);
+
     ctx.restore();
     return;
   }
 
-  // Full-body silhouette.
+  // Full-body hollow outline.
   if (nose) {
-    const headRadius = shoulderWidthPx * 0.55;
+    const headRadius = shoulderWidthPx * 0.48;
+    ctx.lineWidth = outlineWidth;
     ctx.beginPath();
     ctx.arc(nose.x * w, nose.y * h, headRadius, 0, Math.PI * 2);
-    if (opts.dashed) {
-      ctx.lineWidth = Math.max(2, shoulderWidthPx * 0.06);
-      ctx.stroke();
-    } else {
-      ctx.fill();
-    }
+    ctx.stroke();
   }
 
   const lHip = landmarks[23];
   const rHip = landmarks[24];
   if (lHip && rHip) {
-    const shoulderMid = {
-      x: (lShoulder.x + rShoulder.x) * 0.5,
-      y: (lShoulder.y + rShoulder.y) * 0.5,
-    };
-    const hipMid = {
-      x: (lHip.x + rHip.x) * 0.5,
-      y: (lHip.y + rHip.y) * 0.5,
-    };
-    drawLimb(ctx, shoulderMid, hipMid, w, h, shoulderWidthPx * 0.95);
+    drawTorsoOutline(ctx, lShoulder, rShoulder, lHip, rHip, w, h, outlineWidth);
+  } else {
+    strokeSegment(ctx, lShoulder, rShoulder, w, h, outlineWidth);
   }
 
-  drawLimb(ctx, landmarks[11], landmarks[13], w, h, shoulderWidthPx * 0.28);
-  drawLimb(ctx, landmarks[12], landmarks[14], w, h, shoulderWidthPx * 0.28);
-  drawLimb(ctx, landmarks[13], landmarks[15], w, h, shoulderWidthPx * 0.24);
-  drawLimb(ctx, landmarks[14], landmarks[16], w, h, shoulderWidthPx * 0.24);
-  drawLimb(ctx, landmarks[23], landmarks[25], w, h, shoulderWidthPx * 0.36);
-  drawLimb(ctx, landmarks[24], landmarks[26], w, h, shoulderWidthPx * 0.36);
-  drawLimb(ctx, landmarks[25], landmarks[27], w, h, shoulderWidthPx * 0.30);
-  drawLimb(ctx, landmarks[26], landmarks[28], w, h, shoulderWidthPx * 0.30);
+  const limbWidth = outlineWidth * 1.05;
+  strokeSegment(ctx, landmarks[11], landmarks[13], w, h, limbWidth);
+  strokeSegment(ctx, landmarks[12], landmarks[14], w, h, limbWidth);
+  strokeSegment(ctx, landmarks[13], landmarks[15], w, h, limbWidth);
+  strokeSegment(ctx, landmarks[14], landmarks[16], w, h, limbWidth);
+  strokeSegment(ctx, landmarks[23], landmarks[25], w, h, limbWidth);
+  strokeSegment(ctx, landmarks[24], landmarks[26], w, h, limbWidth);
+  strokeSegment(ctx, landmarks[25], landmarks[27], w, h, limbWidth);
+  strokeSegment(ctx, landmarks[26], landmarks[28], w, h, limbWidth);
 
   ctx.restore();
 }

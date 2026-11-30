@@ -44,6 +44,7 @@ export function useCameraPipeline() {
   const captureControllerRef = useRef<CaptureController | null>(null);
 
   const shot = useAppStore((s) => s.shot);
+  const vibe = useAppStore((s) => s.vibe);
   const [isReady, setIsReady] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -63,57 +64,65 @@ export function useCameraPipeline() {
   }, []);
 
   const acquireCameraStream = useCallback(
-    async (facingMode: 'user' | 'environment'): Promise<MediaStream> => {
+    async (constraints: MediaTrackConstraints): Promise<MediaStream> => {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('getUserMedia unsupported');
       }
       return navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode,
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
+        video: constraints,
         audio: false,
       });
     },
     [],
   );
 
-  const attachStream = useCallback(async (stream: MediaStream, facingMode: 'user' | 'environment') => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video) {
-      stream.getTracks().forEach((t) => t.stop());
-      return;
-    }
-
-    streamRef.current = stream;
-    currentFacingRef.current = facingMode;
-    video.srcObject = stream;
-
-    await new Promise<void>((resolve) => {
-      if (video.readyState >= 1 && video.videoWidth > 0) {
-        resolve();
+  const attachStream = useCallback(
+    async (stream: MediaStream, facingMode: 'user' | 'environment') => {
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      if (!video) {
+        stream.getTracks().forEach((t) => t.stop());
         return;
       }
-      const onMeta = () => {
-        video.removeEventListener('loadedmetadata', onMeta);
-        resolve();
-      };
-      video.addEventListener('loadedmetadata', onMeta);
-    });
 
-    await video.play();
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
-    videoDimsRef.current = { width: vw, height: vh };
-    if (canvas && vw > 0 && vh > 0) {
-      canvas.width = vw;
-      canvas.height = vh;
-    }
-    setCameraStreamsActive(1);
-    console.log('Camera started');
-  }, []);
+      streamRef.current = stream;
+      currentFacingRef.current = facingMode;
+      video.srcObject = stream;
+
+      await new Promise<void>((resolve) => {
+        if (video.readyState >= 1 && video.videoWidth > 0) {
+          resolve();
+          return;
+        }
+        const onMeta = () => {
+          video.removeEventListener('loadedmetadata', onMeta);
+          resolve();
+        };
+        video.addEventListener('loadedmetadata', onMeta);
+      });
+
+      await video.play();
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      videoDimsRef.current = { width: vw, height: vh };
+      if (canvas && vw > 0 && vh > 0) {
+        canvas.width = vw;
+        canvas.height = vh;
+      }
+      setCameraStreamsActive(1);
+      console.log('Camera started');
+
+      // Ensure multi-camera devices always expose both Selfie and Back Cam after permission grant.
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+        if (videoInputs.length > 1) {
+          useAppStore.getState().setAvailableShots(['selfie', 'full']);
+        }
+      }
+    },
+    [],
+  );
 
   const switchStream = useCallback(
     async (targetShot: ShotType) => {
@@ -124,6 +133,8 @@ export function useCameraPipeline() {
       }
 
       const hadStream = streamRef.current !== null;
+      const currentDeviceId =
+        streamRef.current?.getVideoTracks()[0]?.getSettings().deviceId;
       if (hadStream) {
         setIsSwitching(true);
       }
@@ -133,18 +144,57 @@ export function useCameraPipeline() {
       try {
         let stream: MediaStream;
         let resolvedFacing: 'user' | 'environment' = targetFacing;
-        try {
-          stream = await acquireCameraStream(targetFacing);
-        } catch {
-          if (targetFacing === 'environment') {
-            console.log('Back camera unavailable — using front');
-            resolvedFacing = 'user';
-            stream = await acquireCameraStream('user');
-            useAppStore.getState().setShot('selfie', false);
-          } else {
-            throw new Error('Front camera unavailable');
+
+        if (targetFacing === 'environment') {
+          try {
+            // Force exact environment camera so mobile Chrome never reuses cached front cam.
+            stream = await acquireCameraStream({
+              facingMode: { exact: 'environment' },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            });
+          } catch {
+            let backStream: MediaStream | null = null;
+            if (navigator.mediaDevices?.enumerateDevices) {
+              const devices = await navigator.mediaDevices.enumerateDevices();
+              const cams = devices.filter((d) => d.kind === 'videoinput');
+              const backCam =
+                cams.find((d) => /back|rear|environment/i.test(d.label)) ??
+                cams.find((d) => d.deviceId && d.deviceId !== currentDeviceId);
+              if (backCam) {
+                try {
+                  backStream = await acquireCameraStream({
+                    deviceId: { exact: backCam.deviceId },
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 },
+                  });
+                } catch {
+                  backStream = null;
+                }
+              }
+            }
+
+            if (backStream) {
+              stream = backStream;
+            } else {
+              console.log('Back camera unavailable — using front');
+              resolvedFacing = 'user';
+              stream = await acquireCameraStream({
+                facingMode: 'user',
+                width: { ideal: 1920 },
+                height: { ideal: 1080 },
+              });
+              useAppStore.getState().setShot('selfie', false);
+            }
           }
+        } else {
+          stream = await acquireCameraStream({
+            facingMode: 'user',
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          });
         }
+
         await attachStream(stream, resolvedFacing);
       } catch {
         setError('Camera unavailable — check permissions.');
@@ -252,7 +302,7 @@ export function useCameraPipeline() {
 
   const loopsActive = isReady && !error;
 
-  // Select pose template every ~500ms (and immediately on shot change).
+  // Always keep the selected vibe's outline active immediately on shot or vibe change.
   useEffect(() => {
     if (!loopsActive) return;
 
@@ -265,11 +315,12 @@ export function useCameraPipeline() {
         }
       }
 
-      if (count === 0 || count > 3) {
-        activeTemplateRef.current = null;
-      } else {
-        activeTemplateRef.current = pickTemplate(count, anchorRef.current, shot);
-      }
+      activeTemplateRef.current = pickTemplate(
+        Math.max(1, count),
+        anchorRef.current,
+        shot,
+        vibe,
+      );
     };
 
     updateTemplate();
@@ -278,7 +329,7 @@ export function useCameraPipeline() {
       window.clearInterval(timer);
       activeTemplateRef.current = null;
     };
-  }, [loopsActive, shot]);
+  }, [loopsActive, shot, vibe]);
 
   const triggerCapture = useCallback((isAuto = false) => {
     void captureControllerRef.current?.trigger(

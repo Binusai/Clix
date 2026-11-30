@@ -78,19 +78,22 @@ export class AutoExposureController {
       }
     }
 
+    // Prioritize detected face luminance so backlit rooms still lift the face cleanly.
+    const targetLum = faceBboxes.length > 0 ? faceLum : subjectLum;
+
     let brightness = 1.0;
     let contrast = 1.0;
 
-    if (subjectLum < 90) {
-      const t = clamp((90 - subjectLum) / 50, 0, 1);
-      brightness = 1.15 + t * 0.30;
+    if (targetLum < 115) {
+      const t = clamp((115 - targetLum) / 75, 0, 1);
+      brightness = 1.15 + t * 0.40;
       contrast = 1.05 + t * 0.10;
-    } else if (subjectLum > 200) {
-      const t = clamp((subjectLum - 200) / 55, 0, 1);
+    } else if (targetLum > 200) {
+      const t = clamp((targetLum - 200) / 55, 0, 1);
       brightness = 0.95 - t * 0.10;
     }
 
-    brightness = clamp(brightness, 0.75, 1.5);
+    brightness = clamp(brightness, 0.75, 1.55);
     contrast = clamp(contrast, 0.95, 1.2);
 
     video.style.filter = `brightness(${brightness.toFixed(2)}) contrast(${contrast.toFixed(2)})`;
