@@ -19,15 +19,28 @@ let sampleCtx: CanvasRenderingContext2D | null = null;
 export async function loadObjectDetector(): Promise<ObjectDetector | null> {
   try {
     const vision = await FilesetResolver.forVisionTasks(POSE_WASM_BASE_PATH);
-    const detector = await ObjectDetector.createFromOptions(vision, {
-      baseOptions: {
-        modelAssetPath: OBJECT_MODEL_PATH,
-        delegate: 'GPU',
-      },
-      runningMode: 'VIDEO',
-      scoreThreshold: 0.4,
-      maxResults: 8,
-    });
+    let detector: ObjectDetector;
+    try {
+      detector = await ObjectDetector.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: OBJECT_MODEL_PATH,
+          delegate: 'GPU',
+        },
+        runningMode: 'VIDEO',
+        scoreThreshold: 0.4,
+        maxResults: 8,
+      });
+    } catch {
+      detector = await ObjectDetector.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: OBJECT_MODEL_PATH,
+          delegate: 'CPU',
+        },
+        runningMode: 'VIDEO',
+        scoreThreshold: 0.4,
+        maxResults: 8,
+      });
+    }
 
     const warmup = document.createElement('canvas');
     warmup.width = 1;

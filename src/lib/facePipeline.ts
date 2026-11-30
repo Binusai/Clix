@@ -31,18 +31,32 @@ export interface FaceTelemetry {
 
 export async function loadFaceLandmarker(): Promise<FaceLandmarker> {
   const vision = await FilesetResolver.forVisionTasks(POSE_WASM_BASE_PATH);
-  const landmarker = await FaceLandmarker.createFromOptions(vision, {
-    baseOptions: {
-      modelAssetPath: FACE_MODEL_PATH,
-      delegate: 'GPU',
-    },
-    runningMode: 'VIDEO',
-    numFaces: 6,
-    outputFaceBlendshapes: true,
-    outputFacialTransformationMatrixes: false,
-  });
+  let landmarker: FaceLandmarker;
+  try {
+    landmarker = await FaceLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: FACE_MODEL_PATH,
+        delegate: 'GPU',
+      },
+      runningMode: 'VIDEO',
+      numFaces: 6,
+      outputFaceBlendshapes: true,
+      outputFacialTransformationMatrixes: false,
+    });
+  } catch {
+    landmarker = await FaceLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: FACE_MODEL_PATH,
+        delegate: 'CPU',
+      },
+      runningMode: 'VIDEO',
+      numFaces: 6,
+      outputFaceBlendshapes: true,
+      outputFacialTransformationMatrixes: false,
+    });
+  }
 
-  // Warm GPU shaders on a 1x1 blank frame before camera starts.
+  // Warm shaders on a 1x1 blank frame before camera starts.
   const warmupCanvas = document.createElement('canvas');
   warmupCanvas.width = 1;
   warmupCanvas.height = 1;

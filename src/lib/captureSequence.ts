@@ -9,7 +9,18 @@ import { shutterClick } from './sound';
 import { voiceDirector } from './voiceDirector';
 
 export async function captureFrame(video: HTMLVideoElement): Promise<ImageBitmap> {
-  return createImageBitmap(video);
+  try {
+    return await createImageBitmap(video);
+  } catch {
+    // Fallback for mobile browsers that reject createImageBitmap(HTMLVideoElement).
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth || 1280;
+    c.height = video.videoHeight || 720;
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('2D context unavailable');
+    ctx.drawImage(video, 0, 0, c.width, c.height);
+    return createImageBitmap(c);
+  }
 }
 
 interface CropCenter {

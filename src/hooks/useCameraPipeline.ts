@@ -237,7 +237,7 @@ export function useCameraPipeline() {
     [acquireCameraStream, attachStream, stopStream],
   );
 
-  // Load and warm up PoseLandmarker + FaceLandmarker + ObjectDetector before starting camera.
+  // Load and warm up PoseLandmarker + FaceLandmarker before starting camera; load ObjectDetector lazily after.
   useEffect(() => {
     let active = true;
 
@@ -245,7 +245,7 @@ export function useCameraPipeline() {
       let poseLandmarker: PoseLandmarker | null = null;
       try {
         poseLandmarker = await loadPoseLandmarker((p) => {
-          if (active) setProgress(p * 0.6);
+          if (active) setProgress(p * 0.7);
         });
       } catch {
         if (active) {
@@ -264,7 +264,7 @@ export function useCameraPipeline() {
       let faceLandmarker: FaceLandmarker | null = null;
       try {
         faceLandmarker = await loadFaceLandmarker();
-        if (active) setProgress(0.85);
+        if (active) setProgress(1);
       } catch {
         poseLandmarker.close();
         if (active) {
@@ -281,19 +281,18 @@ export function useCameraPipeline() {
         return;
       }
 
-      const objectDetector = await loadObjectDetector();
-      if (!active) {
-        poseLandmarker.close();
-        faceLandmarker.close();
-        objectDetector?.close();
-        return;
-      }
-
-      if (active) setProgress(1);
       landmarkerRef.current = poseLandmarker;
       faceLandmarkerRef.current = faceLandmarker;
-      objectDetectorRef.current = objectDetector;
       setIsReady(true);
+
+      // Load ObjectDetector lazily in the background so mobile startup stays fast.
+      void loadObjectDetector().then((detector) => {
+        if (!active) {
+          detector?.close();
+          return;
+        }
+        objectDetectorRef.current = detector;
+      });
     }
 
     void initModels();

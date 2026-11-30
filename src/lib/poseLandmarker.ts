@@ -22,17 +22,30 @@ export async function loadPoseLandmarker(
   const vision = await FilesetResolver.forVisionTasks(POSE_WASM_BASE_PATH);
   onProgress?.(0.5);
 
-  const landmarker = await PoseLandmarker.createFromOptions(vision, {
-    baseOptions: {
-      modelAssetPath: POSE_MODEL_PATH,
-      delegate: 'GPU',
-    },
-    runningMode: 'VIDEO',
-    numPoses: 6,
-  });
+  let landmarker: PoseLandmarker;
+  try {
+    landmarker = await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: POSE_MODEL_PATH,
+        delegate: 'GPU',
+      },
+      runningMode: 'VIDEO',
+      numPoses: 6,
+    });
+  } catch {
+    // Fallback to CPU delegate on devices with restricted WebGL/GPU contexts.
+    landmarker = await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: POSE_MODEL_PATH,
+        delegate: 'CPU',
+      },
+      runningMode: 'VIDEO',
+      numPoses: 6,
+    });
+  }
   onProgress?.(0.85);
 
-  // Warm GPU shaders with one dummy inference on a 1x1 blank frame before camera starts.
+  // Warm shaders with one dummy inference on a 1x1 blank frame before camera starts.
   const warmupCanvas = document.createElement('canvas');
   warmupCanvas.width = 1;
   warmupCanvas.height = 1;
