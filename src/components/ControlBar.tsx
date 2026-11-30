@@ -1,0 +1,74 @@
+import { motion } from 'framer-motion';
+import { useAppStore } from '../store/useAppStore';
+
+export function ControlBar() {
+  const shot = useAppStore((s) => s.shot);
+  const mode = useAppStore((s) => s.mode);
+  const autoFireEnabled = useAppStore((s) => s.autoFireEnabled);
+  const setShot = useAppStore((s) => s.setShot);
+  const setMode = useAppStore((s) => s.setMode);
+  const setAutoFireEnabled = useAppStore((s) => s.setAutoFireEnabled);
+
+  const isSelfie = shot === 'selfie';
+  const isSilent = mode === 'assisted';
+
+  return (
+    <div className="fixed bottom-[84px] left-1/2 z-20 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
+      <button
+        type="button"
+        onClick={() => setShot(isSelfie ? 'full' : 'selfie', true)}
+        className="flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] text-white backdrop-blur-[8px]"
+      >
+        <span>{isSelfie ? '🤳' : '📷'}</span>
+        <span>{isSelfie ? 'Selfie' : 'Full'}</span>
+      </button>
+
+      <motion.button
+        type="button"
+        onClick={() => setMode(isSilent ? 'solo' : 'assisted', true)}
+        animate={{
+          color: isSilent ? 'rgba(255, 255, 255, 0.7)' : '#FFFFFF',
+        }}
+        transition={{
+          type: 'spring',
+          stiffness: 400,
+          damping: 30,
+          duration: 0.15,
+        }}
+        className="flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] backdrop-blur-[8px]"
+      >
+        <span>{isSilent ? '🔇' : '🔊'}</span>
+        <span>{isSilent ? 'Silent' : 'Voice'}</span>
+      </motion.button>
+
+      <motion.button
+        type="button"
+        onClick={() => setAutoFireEnabled(!autoFireEnabled)}
+        animate={{
+          color: autoFireEnabled ? '#FFFFFF' : 'rgba(255, 255, 255, 0.7)',
+        }}
+        transition={{
+          type: 'spring',
+          stiffness: 400,
+          damping: 30,
+          duration: 0.15,
+        }}
+        className="flex h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-[6px] bg-[rgba(10,10,11,0.72)] px-3 text-[12px] backdrop-blur-[8px]"
+      >
+        <motion.span
+          animate={{
+            backgroundColor: autoFireEnabled
+              ? '#34D399'
+              : 'rgba(255, 255, 255, 0.35)',
+          }}
+          transition={{ duration: 0.15 }}
+          className="inline-block h-2 w-2 rounded-full"
+        />
+        <span>Auto-Fire</span>
+        <span className="font-mono tabular-nums">
+          {autoFireEnabled ? 'ON' : 'OFF'}
+        </span>
+      </motion.button>
+    </div>
+  );
+}
