@@ -191,6 +191,7 @@ export function useStoreSync({
       const prevScene = store.detectedScene;
       if (
         latestScene.prop !== prevScene.prop ||
+        latestScene.props.join(',') !== prevScene.props.join(',') ||
         latestScene.environment !== prevScene.environment ||
         latestScene.label !== prevScene.label
       ) {

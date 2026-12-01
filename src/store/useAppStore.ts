@@ -14,7 +14,17 @@ export type PoseVibe =
   | 'nature'
   | 'aesthetic';
 export type FriendsGroupSize = '2' | '3' | '4' | '5' | '5+';
-export type AutoSubFilter = 'all' | 'scene' | 'plain';
+export type AutoSubFilter =
+  | 'all'
+  | 'plain'
+  | 'bike'
+  | 'car'
+  | 'bench'
+  | 'stairs'
+  | 'specs'
+  | 'pet'
+  | 'mountain'
+  | 'nature';
 export type PersonHint = 'matched' | 'arms' | 'legs' | 'torso' | 'head' | 'adjust';
 export type PersonState = 'idle' | 'adjust' | 'matched';
 
@@ -96,7 +106,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   vibe: 'casual',
   friendsSize: '2',
   autoSubFilter: 'all',
-  detectedScene: { prop: 'none', environment: 'plain', label: 'Plain Scene' },
+  detectedScene: { props: [], prop: 'none', environment: 'plain', label: 'Plain Scene' },
   selectedPoseIndex: 0,
   availableShots: initialAvailableShots,
   autoFireEnabled: true,
@@ -132,11 +142,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!allowed.includes(shot)) return;
     const now = performance.now();
     const prevShot = get().shot;
-    const currentVibe = get().vibe;
     set({
       shot,
-      ...(shot === 'selfie' && currentVibe === 'auto'
-        ? { vibe: 'casual', selectedPoseIndex: 0 }
+      ...(shot === 'full' && prevShot !== 'full'
+        ? { vibe: 'auto', autoSubFilter: 'all', selectedPoseIndex: 0 }
         : {}),
       ...(shot !== prevShot ? { lastShotChangeAt: now } : {}),
       ...(isManual ? { lastManualShotChangeAt: now } : {}),

@@ -25,7 +25,7 @@ import { useAppStore } from '../store/useAppStore';
 
 const DETECTION_SIZE = 480;
 const DETECTION_INTERVAL_MS = 65;
-const SCENE_INTERVAL_MS = 800;
+const SCENE_INTERVAL_MS = 600;
 const LERP_ALPHA = 0.35;
 
 interface UseDetectionLoopOptions {
@@ -139,8 +139,10 @@ export function useDetectionLoop({
 
       // Run FaceLandmarker on the same 480x480 offscreen frame right after pose.
       const faceLandmarker = faceLandmarkerRef.current;
+      let faceLandmarks: import('@mediapipe/tasks-vision').NormalizedLandmark[][] = [];
       if (faceLandmarker) {
         const faceResult = faceLandmarker.detectForVideo(offscreenCanvas, timestampMs);
+        faceLandmarks = faceResult.faceLandmarks;
         extractEyesOpen(faceResult, eyesOpenRef.current);
         extractFaceCenters(faceResult, faceCentersRef.current);
         extractFaceBboxes(faceResult, faceBboxesRef.current);
@@ -148,15 +150,17 @@ export function useDetectionLoop({
         maxSmileRef.current = extractMaxSmile(faceResult);
       }
 
-      // Run on-device ObjectDetector + scene classifier every ~800ms in Back Camera mode.
+      // Run on-device ObjectDetector + scene + glasses/stairs classifier in Auto or Back Camera mode.
+      const { shot: currentShot, vibe: currentVibe } = useAppStore.getState();
       if (
-        useAppStore.getState().shot === 'full' &&
+        (currentShot === 'full' || currentVibe === 'auto') &&
         now - lastSceneRun >= SCENE_INTERVAL_MS
       ) {
         lastSceneRun = now;
         detectedSceneRef.current = detectSceneAndProps(
           objectDetectorRef.current,
-          offscreenCanvas,
+          video,
+          faceLandmarks,
           timestampMs,
         );
       }

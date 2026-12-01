@@ -328,6 +328,37 @@ export const MannequinFigure = memo(function MannequinFigure({
           strokeLinecap="round"
         />
       )}
+      {pose.anchor === 'car' && (
+        <g stroke="rgba(34,211,238,0.45)" strokeWidth={1.4} fill="none">
+          <path d="M 8 56 L 14 44 L 44 44 L 52 56 L 52 63 L 8 63 Z" />
+          <circle cx={18} cy={64} r={4.5} />
+          <circle cx={43} cy={64} r={4.5} />
+        </g>
+      )}
+      {pose.anchor === 'stairs' && (
+        <path
+          d="M 6 66 L 20 66 L 20 57 L 34 57 L 34 48 L 48 48 L 48 39 L 56 39"
+          stroke="rgba(34,211,238,0.42)"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      )}
+      {pose.anchor === 'specs' && (
+        <g stroke="rgba(34,211,238,0.5)" strokeWidth={1.5} fill="none">
+          <rect x={16} y={13} width={11} height={7} rx={2.5} />
+          <rect x={33} y={13} width={11} height={7} rx={2.5} />
+          <path d="M 27 16 L 33 16" />
+        </g>
+      )}
+      {pose.anchor === 'pet' && (
+        <g stroke="rgba(34,211,238,0.42)" strokeWidth={1.5} fill="none">
+          <ellipse cx={45} cy={59} rx={6} ry={4.5} />
+          <circle cx={49} cy={53} r={3.5} />
+          <path d="M 41 63 L 41 68 M 48 63 L 48 68" strokeLinecap="round" />
+        </g>
+      )}
 
       {renderFormation()}
     </svg>

@@ -12,6 +12,7 @@ import {
 import { MannequinFigure } from './MannequinFigure';
 
 const SELFIE_VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
+  { id: 'auto', label: '✨ Auto' },
   { id: 'professional', label: 'Professional' },
   { id: 'friends', label: 'Friends' },
   { id: 'casual', label: 'Casual' },
@@ -20,10 +21,7 @@ const SELFIE_VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
   { id: 'aesthetic', label: 'Aesthetic' },
 ];
 
-const FULL_VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = [
-  { id: 'auto', label: '✨ Auto' },
-  ...SELFIE_VIBES,
-];
+const FULL_VIBES: ReadonlyArray<{ id: PoseVibe; label: string }> = SELFIE_VIBES;
 
 const GROUP_SIZES: ReadonlyArray<FriendsGroupSize> = ['2', '3', '4', '5', '5+'];
 
@@ -102,36 +100,51 @@ export function PoseVibeBar() {
   const sceneBadgeIcon =
     detectedScene.prop === 'bike'
       ? '🏍️'
-      : detectedScene.prop === 'bench'
-        ? '🪑'
-        : detectedScene.prop === 'car'
-          ? '🚗'
-          : detectedScene.environment === 'mountain'
-            ? '⛰️'
-            : detectedScene.environment === 'nature'
-              ? '🌿'
-              : '📍';
+      : detectedScene.prop === 'car'
+        ? '🚗'
+        : detectedScene.prop === 'bench'
+          ? '🪑'
+          : detectedScene.prop === 'stairs'
+            ? '🪜'
+            : detectedScene.prop === 'specs'
+              ? '👓'
+              : detectedScene.prop === 'pet'
+                ? '🐾'
+                : detectedScene.environment === 'mountain'
+                  ? '⛰️'
+                  : detectedScene.environment === 'nature'
+                    ? '🌿'
+                    : '📍';
 
-  const sceneFilterLabel =
-    detectedScene.prop === 'bike'
-      ? 'With Bike'
-      : detectedScene.prop === 'bench'
-        ? 'With Bench'
-        : detectedScene.prop === 'car'
-          ? 'With Car'
-          : detectedScene.environment === 'mountain'
-            ? 'Hill & Scenic'
-            : detectedScene.environment === 'nature'
-              ? 'Nature'
-              : null;
+  const PROP_CHIP_LABELS: Record<string, string> = {
+    bike: '🏍️ Bike',
+    car: '🚗 Car',
+    bench: '🪑 Bench',
+    stairs: '🪜 Stairs',
+    specs: '👓 Specs',
+    pet: '🐾 Pet',
+  };
 
-  const autoSubFilters: Array<{ id: AutoSubFilter; label: string }> = sceneFilterLabel
-    ? [
-        { id: 'all', label: 'All' },
-        { id: 'scene', label: sceneFilterLabel },
-        { id: 'plain', label: 'Plain' },
-      ]
-    : [{ id: 'plain', label: 'Plain Poses' }];
+  const detectedChips: Array<{ id: AutoSubFilter; label: string }> = [];
+  for (const prop of detectedScene.props) {
+    if (prop !== 'none' && PROP_CHIP_LABELS[prop]) {
+      detectedChips.push({ id: prop, label: PROP_CHIP_LABELS[prop] });
+    }
+  }
+  if (detectedScene.environment === 'mountain') {
+    detectedChips.push({ id: 'mountain', label: '⛰️ Hill' });
+  } else if (detectedScene.environment === 'nature') {
+    detectedChips.push({ id: 'nature', label: '🌿 Nature' });
+  }
+
+  const autoSubFilters: Array<{ id: AutoSubFilter; label: string }> =
+    detectedChips.length > 0
+      ? [
+          { id: 'all', label: 'All' },
+          ...detectedChips,
+          { id: 'plain', label: 'Plain' },
+        ]
+      : [{ id: 'plain', label: 'Plain Poses' }];
 
   return (
     <>
@@ -188,8 +201,8 @@ export function PoseVibeBar() {
           </div>
         )}
 
-        {/* Sub-selector: Back Camera Auto Scene Detection (Bike / Hill / Bench / Plain) */}
-        {shot === 'full' && vibe === 'auto' && (
+        {/* Sub-selector: Auto Multi-Prop & Scene Detection (Bike / Car / Bench / Stairs / Specs / Hill / Plain) */}
+        {vibe === 'auto' && (
           <div className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto">
             <span className="flex h-[24px] shrink-0 items-center gap-1 rounded-full border border-white/15 bg-[rgba(10,10,11,0.78)] px-2.5 font-mono text-[10px] text-[#34D399] backdrop-blur-[8px]">
               <span>{sceneBadgeIcon}</span>

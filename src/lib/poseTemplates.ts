@@ -4,9 +4,19 @@ import type {
   PoseVibe,
 } from '../store/useAppStore';
 import type { FramingKind } from './framingAnalyzer';
-import type { DetectedProp, DetectedSceneInfo } from './sceneDetector';
+import type { DetectedSceneInfo } from './sceneDetector';
 
-export type AnchorType = 'bike' | 'arch' | 'tree' | 'bench' | 'car' | 'mountain' | 'none';
+export type AnchorType =
+  | 'bike'
+  | 'arch'
+  | 'tree'
+  | 'bench'
+  | 'car'
+  | 'mountain'
+  | 'stairs'
+  | 'specs'
+  | 'pet'
+  | 'none';
 export type ExpressionTarget =
   | 'smile'
   | 'smirk'
@@ -189,6 +199,7 @@ function makeSelfiePose(
   label: string,
   vibe: PoseVibe,
   opts: {
+    anchor?: AnchorType;
     people?: number;
     cx1?: number;
     tiltDeg?: number;
@@ -213,7 +224,7 @@ function makeSelfiePose(
   return {
     id,
     label,
-    anchor: 'none',
+    anchor: opts.anchor ?? 'none',
     people,
     vibe,
     framing: requiresHand ? 'half' : 'face',
@@ -331,6 +342,23 @@ export const AUTO_SCENE_POSES: PoseTemplate[] = [
   // Car poses
   makeFullPose('auto-car-1', 'Hood Lean', 'auto', { anchor: 'car', cx1: 0.40, tiltDeg: 8, expression: 'smirk', expressionLabel: 'Cool Smirk', handMode: 'crossed' }),
   makeFullPose('auto-car-2', 'Door Frame', 'auto', { anchor: 'car', cx1: 0.58, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'pocket' }),
+  makeFullPose('auto-car-3', 'Roofline Stand', 'auto', { anchor: 'car', cx1: 0.36, expression: 'soft_gaze', expressionLabel: 'Editorial', handMode: 'hip' }),
+
+  // Stairs poses
+  makeFullPose('auto-stairs-1', 'Step Sit', 'auto', { anchor: 'stairs', expression: 'soft_gaze', expressionLabel: 'Soft Gaze', handMode: 'sit' }),
+  makeFullPose('auto-stairs-2', 'Stairs Lean', 'auto', { anchor: 'stairs', cx1: 0.36, tiltDeg: 8, expression: 'smirk', expressionLabel: 'Micro-Smirk', handMode: 'pocket' }),
+  makeFullPose('auto-stairs-3', 'Walk Up Glance', 'auto', { anchor: 'stairs', cx1: 0.62, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'walk' }),
+  makeFullPose('auto-stairs-4', 'Railing Chill', 'auto', { anchor: 'stairs', cx1: 0.40, expression: 'soft_gaze', expressionLabel: 'Calm Look', handMode: 'chin' }),
+  makeFullPose('auto-stairs-5', 'Steps Duo', 'auto', { anchor: 'stairs', people: 2, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'sit' }),
+
+  // Specs / Glasses poses
+  makeFullPose('auto-specs-1', 'Glasses Touch', 'auto', { anchor: 'specs', tiltDeg: 6, expression: 'smirk', expressionLabel: 'Cool Smirk', handMode: 'chin' }),
+  makeFullPose('auto-specs-2', 'Over-Rim Look', 'auto', { anchor: 'specs', cx1: 0.44, tiltDeg: -8, expression: 'soft_gaze', expressionLabel: 'Over-Rim Gaze', handMode: 'pocket' }),
+  makeFullPose('auto-specs-3', 'Sunglass Stance', 'auto', { anchor: 'specs', expression: 'smirk', expressionLabel: 'Bold Vibe', handMode: 'crossed' }),
+
+  // Pet poses
+  makeFullPose('auto-pet-1', 'Pet Cuddle', 'auto', { anchor: 'pet', cx1: 0.44, expression: 'laugh', expressionLabel: 'Happy Laugh', handMode: 'sit' }),
+  makeFullPose('auto-pet-2', 'Buddy Walk', 'auto', { anchor: 'pet', cx1: 0.42, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'walk' }),
 
   // Mountain / Hill poses
   makeFullPose('auto-mtn-1', 'Mountain Horizon', 'auto', { anchor: 'mountain', cx1: 0.35, expression: 'soft_gaze', expressionLabel: 'Scenic Gaze', handMode: 'open' }),
@@ -479,11 +507,43 @@ export const FULL_POSES_BY_VIBE: Record<Exclude<PoseVibe, 'auto'>, PoseTemplate[
   ],
 };
 
-function targetAnchorForScene(scene: DetectedSceneInfo): AnchorType | null {
-  if (scene.prop !== 'none') return scene.prop as DetectedProp;
-  if (scene.environment === 'mountain') return 'mountain';
-  if (scene.environment === 'nature') return 'tree';
-  return null;
+const AUTO_SELFIE_POSES: PoseTemplate[] = [
+  // Specs selfies
+  makeSelfiePose('sa-specs-1', 'Rim Touch', 'auto', { anchor: 'specs', tiltDeg: 8, expression: 'smirk', expressionLabel: 'Cool Smirk', gesture: 'cheek' }),
+  makeSelfiePose('sa-specs-2', 'Over-Rim Gaze', 'auto', { anchor: 'specs', tiltDeg: -10, expression: 'soft_gaze', expressionLabel: 'Over-Rim' }),
+  makeSelfiePose('sa-specs-3', 'Specs Smile', 'auto', { anchor: 'specs', cx1: 0.56, expression: 'smile', expressionLabel: 'Warm Smile' }),
+  // Bike selfies
+  makeSelfiePose('sa-bike-1', 'Rider Self-Shot', 'auto', { anchor: 'bike', tiltDeg: 10, expression: 'smirk', expressionLabel: 'Rider Vibe' }),
+  makeSelfiePose('sa-bike-2', 'Helmet Peace', 'auto', { anchor: 'bike', cx1: 0.44, expression: 'smile', expressionLabel: 'Peace Ride', gesture: 'peace' }),
+  // Car selfies
+  makeSelfiePose('sa-car-1', 'Driver Window', 'auto', { anchor: 'car', cx1: 0.44, tiltDeg: 8, expression: 'soft_gaze', expressionLabel: 'Window Glow' }),
+  makeSelfiePose('sa-car-2', 'Roadtrip Wink', 'auto', { anchor: 'car', tiltDeg: -8, expression: 'wink', expressionLabel: 'Roadtrip Wink' }),
+  // Stairs / Bench / Mountain / Nature selfies
+  makeSelfiePose('sa-stairs-1', 'Steps Angle', 'auto', { anchor: 'stairs', tiltDeg: 10, expression: 'smirk', expressionLabel: 'Gen-Z Angle' }),
+  makeSelfiePose('sa-bench-1', 'Bench Breeze', 'auto', { anchor: 'bench', expression: 'smile', expressionLabel: 'Warm Smile', gesture: 'chin' }),
+  makeSelfiePose('sa-mtn-1', 'Hill Horizon', 'auto', { anchor: 'mountain', cx1: 0.38, tiltDeg: -6, expression: 'smile', expressionLabel: 'Scenic Joy' }),
+  makeSelfiePose('sa-nat-1', 'Sunlit Glow', 'auto', { anchor: 'tree', tiltDeg: 8, expression: 'soft_gaze', expressionLabel: 'Golden Glow' }),
+  // Plain Auto selfies (always offered)
+  makeSelfiePose('sa-plain-1', 'Natural Smile', 'auto', { anchor: 'none', expression: 'smile', expressionLabel: 'Natural Smile' }),
+  makeSelfiePose('sa-plain-2', 'Soft Tilt', 'auto', { anchor: 'none', tiltDeg: 8, expression: 'soft_gaze', expressionLabel: 'Soft Gaze' }),
+  makeSelfiePose('sa-plain-3', 'Quick Smirk', 'auto', { anchor: 'none', tiltDeg: -8, expression: 'smirk', expressionLabel: 'Micro-Smirk' }),
+  makeSelfiePose('sa-plain-4', 'Chin Lean', 'auto', { anchor: 'none', cx1: 0.56, expression: 'smile', expressionLabel: 'Chin Rest', gesture: 'chin' }),
+];
+
+function anchorsForScene(scene: DetectedSceneInfo): AnchorType[] {
+  const anchors: AnchorType[] = [];
+  for (const prop of scene.props) {
+    if (prop !== 'none') anchors.push(prop);
+  }
+  if (scene.environment === 'mountain') anchors.push('mountain');
+  if (scene.environment === 'nature') anchors.push('tree');
+  return anchors;
+}
+
+function anchorForAutoFilter(filter: AutoSubFilter): AnchorType | null {
+  if (filter === 'all' || filter === 'plain') return null;
+  if (filter === 'nature') return 'tree';
+  return filter;
 }
 
 export interface PoseQueryOptions {
@@ -506,18 +566,22 @@ export function getPosesForContext({
   }
 
   if (vibe === 'auto') {
-    if (shot === 'selfie') {
-      return SELFIE_POSES_BY_VIBE.casual;
-    }
-    const sceneAnchor = detectedScene ? targetAnchorForScene(detectedScene) : null;
-    const plainPoses = AUTO_SCENE_POSES.filter((p) => p.anchor === 'none');
-    const scenePoses = sceneAnchor
-      ? AUTO_SCENE_POSES.filter((p) => p.anchor === sceneAnchor)
+    const pool = shot === 'selfie' ? AUTO_SELFIE_POSES : AUTO_SCENE_POSES;
+    const plainPoses = pool.filter((p) => p.anchor === 'none');
+    const sceneAnchors = detectedScene ? anchorsForScene(detectedScene) : [];
+    const scenePoses = sceneAnchors.length > 0
+      ? pool.filter((p) => sceneAnchors.includes(p.anchor))
       : [];
 
     if (autoSubFilter === 'plain') return plainPoses;
-    if (autoSubFilter === 'scene') return scenePoses.length > 0 ? scenePoses : plainPoses;
-    // 'all': show BOTH detected prop/scene poses AND plain poses.
+
+    const filterAnchor = anchorForAutoFilter(autoSubFilter);
+    if (filterAnchor) {
+      const filtered = pool.filter((p) => p.anchor === filterAnchor);
+      if (filtered.length > 0) return filtered;
+    }
+
+    // 'all' or fallback when filtered anchor has no selfie/full match yet:
     return [...scenePoses, ...plainPoses];
   }
 

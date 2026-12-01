@@ -44,6 +44,7 @@ export function useCameraPipeline() {
   const faceBboxesRef = useRef<FaceBbox[]>([]);
   const faceTelemetryRef = useRef<FaceTelemetry[]>([]);
   const detectedSceneRef = useRef<DetectedSceneInfo>({
+    props: [],
     prop: 'none',
     environment: 'plain',
     label: 'Plain Scene',
