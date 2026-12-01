@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getPrivacyStats, type PrivacyStats } from '../lib/networkCounter';
+import { isStandaloneInstalled } from '../lib/pwaInstall';
 
 interface PrivacyPanelProps {
   open: boolean;
@@ -8,11 +9,19 @@ interface PrivacyPanelProps {
 
 export function PrivacyPanel({ open, onClose }: PrivacyPanelProps) {
   const [stats, setStats] = useState<PrivacyStats>(() => getPrivacyStats());
+  const [modelsCached, setModelsCached] = useState(false);
 
   useEffect(() => {
     if (!open) return;
 
     setStats(getPrivacyStats());
+    if (typeof caches !== 'undefined') {
+      void caches
+        .match('/models/pose_landmarker_full.task')
+        .then((res) => setModelsCached(Boolean(res)))
+        .catch(() => setModelsCached(false));
+    }
+
     const timer = window.setInterval(() => {
       setStats(getPrivacyStats());
     }, 1000);
@@ -72,6 +81,22 @@ export function PrivacyPanel({ open, onClose }: PrivacyPanelProps) {
           <div className="flex items-center justify-between">
             <span className="text-white/60">Capture stored</span>
             <span className="font-mono text-white">In memory only</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-white/60">App mode</span>
+            <span className="font-mono text-white">
+              {isStandaloneInstalled() ? 'Installed App' : 'Browser'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-white/60">Offline AI models</span>
+            <span
+              className={`font-mono ${
+                modelsCached ? 'text-[#34D399]' : 'text-white/70'
+              }`}
+            >
+              {modelsCached ? 'Cached locally' : 'Caching...'}
+            </span>
           </div>
         </div>
       </div>
