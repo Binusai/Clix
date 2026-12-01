@@ -23,9 +23,9 @@ import {
 } from '../lib/sceneDetector';
 import { useAppStore } from '../store/useAppStore';
 
-const DETECTION_SIZE = 480;
-const DETECTION_INTERVAL_MS = 65;
-const SCENE_INTERVAL_MS = 600;
+const DETECTION_SIZE = 384;
+const DETECTION_INTERVAL_MS = 45;
+const SCENE_INTERVAL_MS = 200;
 const LERP_ALPHA = 0.35;
 
 interface UseDetectionLoopOptions {
@@ -150,7 +150,7 @@ export function useDetectionLoop({
         maxSmileRef.current = extractMaxSmile(faceResult);
       }
 
-      // Run on-device ObjectDetector + scene + glasses/stairs classifier in Auto or Back Camera mode.
+      // Run on-device ObjectDetector + vehicle-person proximity + scene classifier every ~200ms.
       const { shot: currentShot, vibe: currentVibe } = useAppStore.getState();
       if (
         (currentShot === 'full' || currentVibe === 'auto') &&
@@ -161,6 +161,7 @@ export function useDetectionLoop({
           objectDetectorRef.current,
           video,
           faceLandmarks,
+          poseLandmarksRef.current,
           timestampMs,
         );
       }

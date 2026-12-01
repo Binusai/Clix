@@ -21,7 +21,7 @@ import {
   type ShotType,
 } from '../store/useAppStore';
 
-const SYNC_INTERVAL_MS = 100;
+const SYNC_INTERVAL_MS = 60;
 const EXPOSURE_INTERVAL_MS = 500;
 const SHOT_HYSTERESIS_TICKS = 30;
 const FRAMING_HYSTERESIS_TICKS = 8;
@@ -118,10 +118,9 @@ export function useStoreSync({
       const poses = poseLandmarksRef.current;
       const faces = faceTelemetryRef.current;
       const posesCount = poses.length;
-      const trackedCount = Math.max(posesCount, faces.length);
       const scores = perPersonScoresRef.current;
       const worstJoints = perPersonWorstJointsRef.current;
-      const count = Math.min(trackedCount, scores.length);
+      const count = scores.length;
 
       const store = useAppStore.getState();
 
@@ -185,7 +184,8 @@ export function useStoreSync({
       }
 
       const currentShot = useAppStore.getState().shot;
-      const matchThreshold = currentShot === 'selfie' ? 70 : 74;
+      const currentVibe = useAppStore.getState().vibe;
+      const matchThreshold = currentShot === 'selfie' ? 70 : currentVibe === 'auto' ? 70 : 74;
 
       const latestScene = detectedSceneRef.current;
       const prevScene = store.detectedScene;
@@ -193,6 +193,8 @@ export function useStoreSync({
         latestScene.prop !== prevScene.prop ||
         latestScene.props.join(',') !== prevScene.props.join(',') ||
         latestScene.environment !== prevScene.environment ||
+        latestScene.peopleCount !== prevScene.peopleCount ||
+        latestScene.vehiclePeopleCount !== prevScene.vehiclePeopleCount ||
         latestScene.label !== prevScene.label
       ) {
         store.setDetectedScene(latestScene);

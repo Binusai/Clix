@@ -530,6 +530,74 @@ const AUTO_SELFIE_POSES: PoseTemplate[] = [
   makeSelfiePose('sa-plain-4', 'Chin Lean', 'auto', { anchor: 'none', cx1: 0.56, expression: 'smile', expressionLabel: 'Chin Rest', gesture: 'chin' }),
 ];
 
+function buildVehicleMultiPoses(
+  anchor: 'bike' | 'car',
+  count: number,
+): PoseTemplate[] {
+  const tag = `${count}`;
+  const groupTag = count === 2 ? 'Duo' : count === 3 ? 'Trio' : count === 4 ? 'Crew' : 'Squad';
+
+  if (anchor === 'car') {
+    if (count === 2) {
+      return [
+        makeFullPose(`auto-car-${tag}-1`, 'Hood & Door Duo', 'auto', { anchor: 'car', people: 2, tiltDeg: 6, expression: 'smirk', expressionLabel: 'Cool Smirk', handMode: 'crossed' }),
+        makeFullPose(`auto-car-${tag}-2`, 'Side-by-Side Car', 'auto', { anchor: 'car', people: 2, expression: 'smile', expressionLabel: 'Warm Smile', handMode: 'pocket' }),
+        makeFullPose(`auto-car-${tag}-3`, 'Trunk Chill Duo', 'auto', { anchor: 'car', people: 2, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'sit' }),
+        makeFullPose(`auto-car-${tag}-4`, 'Door Frame Duo', 'auto', { anchor: 'car', people: 2, expression: 'soft_gaze', expressionLabel: 'Editorial', handMode: 'hip' }),
+        makeFullPose(`auto-car-${tag}-5`, 'Roadtrip Wave', 'auto', { anchor: 'car', people: 2, expression: 'laugh', expressionLabel: 'Trip Joy', handMode: 'wave' }),
+      ];
+    }
+    return [
+      makeFullPose(`auto-car-${tag}-1`, `Car Hood ${groupTag}`, 'auto', { anchor: 'car', people: count, expression: 'smile', expressionLabel: 'Crew Smile', handMode: 'crossed' }),
+      makeFullPose(`auto-car-${tag}-2`, `Doors & Hood ${groupTag}`, 'auto', { anchor: 'car', people: count, tiltDeg: 6, expression: 'smirk', expressionLabel: 'Chill Vibe', handMode: 'pocket' }),
+      makeFullPose(`auto-car-${tag}-3`, `Roadtrip ${groupTag}`, 'auto', { anchor: 'car', people: count, expression: 'laugh', expressionLabel: 'Big Laugh', handMode: 'relaxed' }),
+      makeFullPose(`auto-car-${tag}-4`, `Fender ${groupTag}`, 'auto', { anchor: 'car', people: count, expression: 'soft_gaze', expressionLabel: 'Squad Look', handMode: 'hip' }),
+      makeFullPose(`auto-car-${tag}-5`, `Car Walk ${groupTag}`, 'auto', { anchor: 'car', people: count, expression: 'smile', expressionLabel: 'Motion Vibe', handMode: 'walk' }),
+    ];
+  }
+
+  if (count === 2) {
+    return [
+      makeFullPose(`auto-bike-${tag}-1`, 'Rider & Pillion', 'auto', { anchor: 'bike', people: 2, expression: 'smile', expressionLabel: 'Rider Smile', handMode: 'sit' }),
+      makeFullPose(`auto-bike-${tag}-2`, 'Twin Bike Lean', 'auto', { anchor: 'bike', people: 2, tiltDeg: 6, expression: 'smirk', expressionLabel: 'Cool Smirk', handMode: 'pocket' }),
+      makeFullPose(`auto-bike-${tag}-3`, 'Dual Rider Stand', 'auto', { anchor: 'bike', people: 2, expression: 'smirk', expressionLabel: 'Bold Duo', handMode: 'crossed' }),
+      makeFullPose(`auto-bike-${tag}-4`, 'Bike Side Duo', 'auto', { anchor: 'bike', people: 2, expression: 'soft_gaze', expressionLabel: 'Street Look', handMode: 'hip' }),
+      makeFullPose(`auto-bike-${tag}-5`, 'Ride Crew Wave', 'auto', { anchor: 'bike', people: 2, expression: 'laugh', expressionLabel: 'Candid Laugh', handMode: 'wave' }),
+    ];
+  }
+
+  return [
+    makeFullPose(`auto-bike-${tag}-1`, `Biker ${groupTag}`, 'auto', { anchor: 'bike', people: count, expression: 'smile', expressionLabel: 'Crew Smile', handMode: 'relaxed' }),
+    makeFullPose(`auto-bike-${tag}-2`, `Side-by-Side ${groupTag}`, 'auto', { anchor: 'bike', people: count, tiltDeg: 6, expression: 'smirk', expressionLabel: 'Street Vibe', handMode: 'crossed' }),
+    makeFullPose(`auto-bike-${tag}-3`, `Bike Lean ${groupTag}`, 'auto', { anchor: 'bike', people: count, expression: 'smirk', expressionLabel: 'Chill Crew', handMode: 'pocket' }),
+    makeFullPose(`auto-bike-${tag}-4`, `Rider Stand ${groupTag}`, 'auto', { anchor: 'bike', people: count, expression: 'soft_gaze', expressionLabel: 'Crew Look', handMode: 'hip' }),
+    makeFullPose(`auto-bike-${tag}-5`, `Squad Ride Wave`, 'auto', { anchor: 'bike', people: count, expression: 'laugh', expressionLabel: 'Big Laugh', handMode: 'wave' }),
+  ];
+}
+
+function adaptAnchorPosesForPeople(
+  anchor: AnchorType,
+  basePoses: PoseTemplate[],
+  count: number,
+): PoseTemplate[] {
+  if (count >= 2 && (anchor === 'car' || anchor === 'bike')) {
+    return buildVehicleMultiPoses(anchor, count);
+  }
+  const matching = basePoses.filter((p) => p.anchor === anchor);
+  if (count <= 1) return matching;
+
+  return matching.map((p, idx) =>
+    makeFullPose(`${p.id}-p${count}`, `${p.label} (${count === 6 ? '5+' : count})`, 'auto', {
+      anchor,
+      people: count,
+      tiltDeg: p.targetTiltDeg,
+      expression: p.targetExpression,
+      expressionLabel: p.expressionLabel,
+      handMode: idx % 3 === 0 ? 'relaxed' : idx % 3 === 1 ? 'pocket' : 'crossed',
+    }),
+  );
+}
+
 function anchorsForScene(scene: DetectedSceneInfo): AnchorType[] {
   const anchors: AnchorType[] = [];
   for (const prop of scene.props) {
@@ -566,22 +634,42 @@ export function getPosesForContext({
   }
 
   if (vibe === 'auto') {
-    const pool = shot === 'selfie' ? AUTO_SELFIE_POSES : AUTO_SCENE_POSES;
-    const plainPoses = pool.filter((p) => p.anchor === 'none');
+    if (shot === 'selfie') {
+      const plainPoses = AUTO_SELFIE_POSES.filter((p) => p.anchor === 'none');
+      const sceneAnchors = detectedScene ? anchorsForScene(detectedScene) : [];
+      const scenePoses = sceneAnchors.length > 0
+        ? AUTO_SELFIE_POSES.filter((p) => sceneAnchors.includes(p.anchor))
+        : [];
+      if (autoSubFilter === 'plain') return plainPoses;
+      const filterAnchor = anchorForAutoFilter(autoSubFilter);
+      if (filterAnchor) {
+        const filtered = AUTO_SELFIE_POSES.filter((p) => p.anchor === filterAnchor);
+        if (filtered.length > 0) return filtered;
+      }
+      return [...scenePoses, ...plainPoses];
+    }
+
+    const rawPeople = detectedScene
+      ? Math.max(1, detectedScene.vehiclePeopleCount || detectedScene.peopleCount || 1)
+      : 1;
+    const autoPeople = Math.min(6, rawPeople);
+
+    const plainPoses = adaptAnchorPosesForPeople('none', AUTO_SCENE_POSES, autoPeople);
     const sceneAnchors = detectedScene ? anchorsForScene(detectedScene) : [];
-    const scenePoses = sceneAnchors.length > 0
-      ? pool.filter((p) => sceneAnchors.includes(p.anchor))
-      : [];
+    const scenePoses: PoseTemplate[] = [];
+    for (const anchor of sceneAnchors) {
+      scenePoses.push(...adaptAnchorPosesForPeople(anchor, AUTO_SCENE_POSES, autoPeople));
+    }
 
     if (autoSubFilter === 'plain') return plainPoses;
 
     const filterAnchor = anchorForAutoFilter(autoSubFilter);
     if (filterAnchor) {
-      const filtered = pool.filter((p) => p.anchor === filterAnchor);
+      const filtered = adaptAnchorPosesForPeople(filterAnchor, AUTO_SCENE_POSES, autoPeople);
       if (filtered.length > 0) return filtered;
     }
 
-    // 'all' or fallback when filtered anchor has no selfie/full match yet:
+    // 'all' or fallback: prioritize detected vehicle/scene poses tailored to person count + plain poses.
     return [...scenePoses, ...plainPoses];
   }
 

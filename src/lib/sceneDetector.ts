@@ -1,5 +1,5 @@
 import { FilesetResolver, ObjectDetector, type NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { POSE_WASM_BASE_PATH } from './poseLandmarker';
+import { POSE_WASM_BASE_PATH, type SmoothedPose } from './poseLandmarker';
 
 export const OBJECT_MODEL_PATH = '/models/efficientdet_lite0.tflite';
 
@@ -10,20 +10,41 @@ export interface DetectedSceneInfo {
   props: DetectedProp[];
   prop: DetectedProp;
   environment: DetectedEnvironment;
+  peopleCount: number;
+  vehiclePeopleCount: number;
   label: string;
+}
+
+interface Box2D {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface VehicleBox extends Box2D {
+  kind: 'bike' | 'car';
+  seenAt: number;
 }
 
 const OBJ_INPUT_SIZE = 320;
 const ENV_SAMPLE_SIZE = 48;
 const PROP_HOLD_MS = 2500;
+const VEHICLE_BOX_HOLD_MS = 1800;
+const PEOPLE_DROP_HOLD_MS = 900;
 
 let objCanvas: HTMLCanvasElement | null = null;
 let objCtx: CanvasRenderingContext2D | null = null;
 let sampleCanvas: HTMLCanvasElement | null = null;
 let sampleCtx: CanvasRenderingContext2D | null = null;
 
-// Temporal sticky timestamps per prop to prevent flicker when occluded by a rider/person.
+// Temporal sticky memory so brief rider/friend occlusion never flickers detection or people count.
 const propLastSeenAt = new Map<DetectedProp, number>();
+let cachedVehicleBoxes: VehicleBox[] = [];
+let stablePeopleCount = 0;
+let peopleLastHigherAt = 0;
+let stableVehiclePeopleCount = 0;
+let vehiclePeopleLastHigherAt = 0;
 
 export async function loadObjectDetector(): Promise<ObjectDetector | null> {
   try {
@@ -36,9 +57,9 @@ export async function loadObjectDetector(): Promise<ObjectDetector | null> {
           delegate: 'GPU',
         },
         runningMode: 'VIDEO',
-        // 0.22 catches bikes/cars/benches even when partially occluded by a seated rider.
+        // 0.22 catches bikes/cars/people even when partially occluded.
         scoreThreshold: 0.22,
-        maxResults: 15,
+        maxResults: 20,
       });
     } catch {
       detector = await ObjectDetector.createFromOptions(vision, {
@@ -48,7 +69,7 @@ export async function loadObjectDetector(): Promise<ObjectDetector | null> {
         },
         runningMode: 'VIDEO',
         scoreThreshold: 0.22,
-        maxResults: 15,
+        maxResults: 20,
       });
     }
 
@@ -62,11 +83,18 @@ export async function loadObjectDetector(): Promise<ObjectDetector | null> {
   }
 }
 
+interface DrawRect {
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+}
+
 function drawAspectPreserved(
   video: HTMLVideoElement,
   ctx: CanvasRenderingContext2D,
   targetSize: number,
-): void {
+): DrawRect {
   const vw = video.videoWidth || targetSize;
   const vh = video.videoHeight || targetSize;
   ctx.fillStyle = '#000000';
@@ -78,10 +106,93 @@ function drawAspectPreserved(
   const dx = (targetSize - dw) * 0.5;
   const dy = (targetSize - dh) * 0.5;
   ctx.drawImage(video, dx, dy, dw, dh);
+  return { dx, dy, dw, dh };
+}
+
+function boxesOverlapOrClose(a: Box2D, b: Box2D, padX: number, padY: number): boolean {
+  return (
+    a.x0 <= b.x1 + padX &&
+    a.x1 >= b.x0 - padX &&
+    a.y0 <= b.y1 + padY &&
+    a.y1 >= b.y0 - padY
+  );
+}
+
+function isSamePersonBox(a: Box2D, b: Box2D): boolean {
+  const acx = (a.x0 + a.x1) * 0.5;
+  const acy = (a.y0 + a.y1) * 0.5;
+  const bcx = (b.x0 + b.x1) * 0.5;
+  const bcy = (b.y0 + b.y1) * 0.5;
+  const aw = Math.max(12, a.x1 - a.x0);
+  const bw = Math.max(12, b.x1 - b.x0);
+  const ah = Math.max(16, a.y1 - a.y0);
+  const bh = Math.max(16, b.y1 - b.y0);
+  return (
+    Math.abs(acx - bcx) < Math.max(aw, bw) * 0.5 &&
+    Math.abs(acy - bcy) < Math.max(ah, bh) * 0.5
+  );
+}
+
+function addUniquePersonBox(list: Box2D[], candidate: Box2D): void {
+  for (let i = 0; i < list.length; i++) {
+    if (isSamePersonBox(list[i], candidate)) {
+      return;
+    }
+  }
+  list.push(candidate);
+}
+
+function poseToBox(pose: SmoothedPose, rect: DrawRect): Box2D | null {
+  const lms = pose.landmarks;
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  let valid = 0;
+  for (let i = 0; i < lms.length; i++) {
+    const lm = lms[i];
+    if (!lm || (lm.visibility !== undefined && lm.visibility < 0.15)) continue;
+    if (lm.x < minX) minX = lm.x;
+    if (lm.y < minY) minY = lm.y;
+    if (lm.x > maxX) maxX = lm.x;
+    if (lm.y > maxY) maxY = lm.y;
+    valid += 1;
+  }
+  if (valid < 3) return null;
+  return {
+    x0: rect.dx + minX * rect.dw,
+    y0: rect.dy + minY * rect.dh,
+    x1: rect.dx + maxX * rect.dw,
+    y1: rect.dy + maxY * rect.dh,
+  };
+}
+
+function faceToBox(lms: NormalizedLandmark[], rect: DrawRect): Box2D | null {
+  if (lms.length < 10) return null;
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  for (let i = 0; i < lms.length; i += 4) {
+    const lm = lms[i];
+    if (lm.x < minX) minX = lm.x;
+    if (lm.y < minY) minY = lm.y;
+    if (lm.x > maxX) maxX = lm.x;
+    if (lm.y > maxY) maxY = lm.y;
+  }
+  const fw = (maxX - minX) * rect.dw;
+  const fh = (maxY - minY) * rect.dh;
+  const cx = rect.dx + ((minX + maxX) * 0.5) * rect.dw;
+  const cy = rect.dy + ((minY + maxY) * 0.5) * rect.dh;
+  return {
+    x0: cx - fw * 1.1,
+    y0: cy - fh * 0.8,
+    x1: cx + fw * 1.1,
+    y1: cy + fh * 3.5,
+  };
 }
 
 function detectStairsFromGray(gray: Float32Array, size: number): boolean {
-  // Stairs create strong repeated horizontal edge bands across rows in the mid/lower frame.
   let horizontalBands = 0;
   let prevBandRow = -10;
 
@@ -122,7 +233,6 @@ function detectSpecsFromFace(
   );
   if (eyeSpanPx < 6) return false;
 
-  // Sample bridge region between eyes and compare vertical dark frame edge vs cheek skin tone.
   const bx = Math.max(1, Math.min(size - 2, Math.round(noseBridge.x * size)));
   const by = Math.max(2, Math.min(size - 3, Math.round(noseBridge.y * size)));
   const patch = ctx.getImageData(bx - 1, by - 2, 3, 5).data;
@@ -135,7 +245,6 @@ function detectSpecsFromFace(
     if (lum > maxLum) maxLum = lum;
   }
 
-  // Thick frames or metallic rims create sharp local contrast across the 5px bridge strip.
   return maxLum - minLum > 42;
 }
 
@@ -228,45 +337,85 @@ export function detectSceneAndProps(
   detector: ObjectDetector | null,
   video: HTMLVideoElement,
   faceLandmarks: NormalizedLandmark[][],
+  poseLandmarks: SmoothedPose[],
   timestampMs: number,
 ): DetectedSceneInfo {
   const now = performance.now();
   const seenNow = new Set<DetectedProp>();
+  const personBoxes: Box2D[] = [];
+  const freshVehicleBoxes: VehicleBox[] = [];
 
-  if (detector && video.videoWidth > 0 && video.videoHeight > 0) {
+  let rect: DrawRect = { dx: 0, dy: 0, dw: OBJ_INPUT_SIZE, dh: OBJ_INPUT_SIZE };
+
+  if (video.videoWidth > 0 && video.videoHeight > 0) {
     if (!objCanvas) {
       objCanvas = document.createElement('canvas');
       objCanvas.width = OBJ_INPUT_SIZE;
       objCanvas.height = OBJ_INPUT_SIZE;
       objCtx = objCanvas.getContext('2d');
     }
-    if (objCtx && objCanvas) {
-      drawAspectPreserved(video, objCtx, OBJ_INPUT_SIZE);
-      try {
-        const result = detector.detectForVideo(objCanvas, timestampMs);
-        for (let i = 0; i < result.detections.length; i++) {
-          const cats = result.detections[i].categories;
-          if (!cats) continue;
-          for (let c = 0; c < cats.length; c++) {
-            const name = cats[c].categoryName?.toLowerCase() ?? '';
-            const score = cats[c].score ?? 0;
-            if (score < 0.22) continue;
 
-            if (name === 'motorcycle' || name === 'bicycle') {
-              seenNow.add('bike');
-            } else if (name === 'car' || name === 'truck' || name === 'bus') {
-              seenNow.add('car');
-            } else if (name === 'bench' || name === 'chair' || name === 'couch') {
-              seenNow.add('bench');
-            } else if (name === 'dog' || name === 'cat') {
-              seenNow.add('pet');
+    if (objCtx && objCanvas) {
+      rect = drawAspectPreserved(video, objCtx, OBJ_INPUT_SIZE);
+      if (detector) {
+        try {
+          const result = detector.detectForVideo(objCanvas, timestampMs);
+          for (let i = 0; i < result.detections.length; i++) {
+            const det = result.detections[i];
+            const cats = det.categories;
+            if (!cats) continue;
+
+            const bb = det.boundingBox;
+            const box: Box2D | null = bb
+              ? {
+                  x0: bb.originX,
+                  y0: bb.originY,
+                  x1: bb.originX + bb.width,
+                  y1: bb.originY + bb.height,
+                }
+              : null;
+
+            for (let c = 0; c < cats.length; c++) {
+              const name = cats[c].categoryName?.toLowerCase() ?? '';
+              const score = cats[c].score ?? 0;
+              if (score < 0.22) continue;
+
+              if (name === 'person' && score >= 0.24 && box) {
+                addUniquePersonBox(personBoxes, box);
+              } else if (name === 'motorcycle' || name === 'bicycle') {
+                seenNow.add('bike');
+                if (box) freshVehicleBoxes.push({ ...box, kind: 'bike', seenAt: now });
+              } else if (name === 'car' || name === 'truck' || name === 'bus') {
+                seenNow.add('car');
+                if (box) freshVehicleBoxes.push({ ...box, kind: 'car', seenAt: now });
+              } else if (name === 'bench' || name === 'chair' || name === 'couch') {
+                seenNow.add('bench');
+              } else if (name === 'dog' || name === 'cat') {
+                seenNow.add('pet');
+              }
             }
           }
+        } catch {
+          // Ignore transient detector errors.
         }
-      } catch {
-        // Ignore transient detector errors.
       }
     }
+  }
+
+  // Merge PoseLandmarker and FaceLandmarker people with ObjectDetector 'person' boxes (deduplicated).
+  for (let i = 0; i < poseLandmarks.length; i++) {
+    const pBox = poseToBox(poseLandmarks[i], rect);
+    if (pBox) addUniquePersonBox(personBoxes, pBox);
+  }
+  for (let i = 0; i < faceLandmarks.length; i++) {
+    const fBox = faceToBox(faceLandmarks[i], rect);
+    if (fBox) addUniquePersonBox(personBoxes, fBox);
+  }
+
+  if (freshVehicleBoxes.length > 0) {
+    cachedVehicleBoxes = freshVehicleBoxes;
+  } else {
+    cachedVehicleBoxes = cachedVehicleBoxes.filter((vb) => now - vb.seenAt < VEHICLE_BOX_HOLD_MS);
   }
 
   const { environment, hasStairs, hasSpecs } = analyzeVisualFeatures(video, faceLandmarks);
@@ -286,6 +435,51 @@ export function detectSceneAndProps(
     }
   }
 
+  // Count people standing near/on detected car or bike (1, 2, 3, or more).
+  let nearVehicleNow = 0;
+  const hasVehicle = activeProps.includes('bike') || activeProps.includes('car');
+  if (hasVehicle && personBoxes.length > 0) {
+    if (cachedVehicleBoxes.length > 0) {
+      const nearFlags = new Uint8Array(personBoxes.length);
+      for (let v = 0; v < cachedVehicleBoxes.length; v++) {
+        const vb = cachedVehicleBoxes[v];
+        const vw = Math.max(24, vb.x1 - vb.x0);
+        const vh = Math.max(24, vb.y1 - vb.y0);
+        const padX = Math.max(vw * 0.55, 65);
+        const padY = Math.max(vh * 0.50, 60);
+        for (let p = 0; p < personBoxes.length; p++) {
+          if (!nearFlags[p] && boxesOverlapOrClose(personBoxes[p], vb, padX, padY)) {
+            nearFlags[p] = 1;
+            nearVehicleNow += 1;
+          }
+        }
+      }
+      // If a vehicle spans a wide area or camera is close, people in frame belong to the vehicle shot.
+      if (nearVehicleNow === 0) {
+        nearVehicleNow = personBoxes.length;
+      }
+    } else {
+      nearVehicleNow = personBoxes.length;
+    }
+  }
+
+  // Stabilize counts: instant step-up, short sticky hold before dropping.
+  const rawPeople = personBoxes.length;
+  if (rawPeople >= stablePeopleCount) {
+    stablePeopleCount = rawPeople;
+    peopleLastHigherAt = now;
+  } else if (now - peopleLastHigherAt >= PEOPLE_DROP_HOLD_MS) {
+    stablePeopleCount = rawPeople;
+  }
+
+  if (nearVehicleNow >= stableVehiclePeopleCount) {
+    stableVehiclePeopleCount = nearVehicleNow;
+    vehiclePeopleLastHigherAt = now;
+  } else if (now - vehiclePeopleLastHigherAt >= PEOPLE_DROP_HOLD_MS) {
+    stableVehiclePeopleCount = nearVehicleNow;
+  }
+
+  const effectivePeople = hasVehicle ? Math.max(stableVehiclePeopleCount, stablePeopleCount) : stablePeopleCount;
   const primaryProp: DetectedProp = activeProps[0] ?? 'none';
 
   let label = 'Plain Scene';
@@ -301,10 +495,16 @@ export function detectSceneAndProps(
     label = 'Street / Urban';
   }
 
+  if (effectivePeople > 0) {
+    label += ` · ${effectivePeople} ${effectivePeople === 1 ? 'Person' : 'People'}`;
+  }
+
   return {
     props: activeProps,
     prop: primaryProp,
     environment,
+    peopleCount: stablePeopleCount,
+    vehiclePeopleCount: hasVehicle ? effectivePeople : 0,
     label,
   };
 }

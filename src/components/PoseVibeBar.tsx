@@ -137,14 +137,27 @@ export function PoseVibeBar() {
     detectedChips.push({ id: 'nature', label: '🌿 Nature' });
   }
 
+  const activePeople =
+    detectedScene.vehiclePeopleCount > 0
+      ? detectedScene.vehiclePeopleCount
+      : detectedScene.peopleCount;
+
   const autoSubFilters: Array<{ id: AutoSubFilter; label: string }> =
     detectedChips.length > 0
       ? [
-          { id: 'all', label: 'All' },
+          {
+            id: 'all',
+            label: activePeople > 1 ? `All (${activePeople >= 6 ? '5+' : activePeople})` : 'All',
+          },
           ...detectedChips,
           { id: 'plain', label: 'Plain' },
         ]
-      : [{ id: 'plain', label: 'Plain Poses' }];
+      : [
+          {
+            id: 'plain',
+            label: activePeople > 1 ? `Plain (${activePeople >= 6 ? '5+' : activePeople})` : 'Plain Poses',
+          },
+        ];
 
   return (
     <>

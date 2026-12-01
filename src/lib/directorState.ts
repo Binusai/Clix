@@ -56,7 +56,7 @@ export interface DirectorOutput {
 }
 
 const RESCUE_TIMEOUT_MS = 12000;
-const AUTO_FIRE_DEBOUNCE_MS = 2500;
+const AUTO_FIRE_DEBOUNCE_MS = 1600;
 const SOLO_HYSTERESIS_MS = 10000;
 const MANUAL_OVERRIDE_WINDOW_MS = 30000;
 const BACKLIT_HOLD_MS = 2000;
@@ -249,7 +249,15 @@ export function evaluateDirectorState({
     }
     if (personCount >= 3) {
       state.announcedAbsence = false;
-      return { cue: 'detect3', shouldAutoFire: false, isRescue: false, isBacklit, poseCompleted: false, nextMode };
+      return {
+        cue: 'detect3',
+        cueText: personCount > 3 ? `${personCount} people detected.` : undefined,
+        shouldAutoFire: false,
+        isRescue: false,
+        isBacklit,
+        poseCompleted: false,
+        nextMode,
+      };
     }
     state.announcedAbsence = true;
     return { cue: 'enter_frame', shouldAutoFire: false, isRescue: false, isBacklit, poseCompleted: false, nextMode };
@@ -287,8 +295,11 @@ export function evaluateDirectorState({
 
   const face0 = faceTelemetry[0];
   const pose0 = poses[0]?.landmarks;
+  const isFastBackAuto = shot === 'full' && activeTemplate?.vibe === 'auto';
   const exprSatisfied =
-    !activeTemplate || isExpressionSatisfied(face0, activeTemplate.targetExpression);
+    !activeTemplate ||
+    isFastBackAuto ||
+    isExpressionSatisfied(face0, activeTemplate.targetExpression);
   const handSatisfied =
     !activeTemplate ||
     !activeTemplate.requiresHand ||
@@ -300,7 +311,7 @@ export function evaluateDirectorState({
   if (
     autoFireEnabled &&
     allMatched &&
-    ringProgress >= 0.5 &&
+    ringProgress >= 0.3 &&
     allEyesOpen &&
     exprSatisfied &&
     handSatisfied &&

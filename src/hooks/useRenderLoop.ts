@@ -8,6 +8,7 @@ import {
 import type { FaceBbox, FaceTelemetry } from '../lib/facePipeline';
 import type { SmoothedPose } from '../lib/poseLandmarker';
 import type { PoseTemplate } from '../lib/poseTemplates';
+import type { DetectedSceneInfo } from '../lib/sceneDetector';
 import { useAppStore } from '../store/useAppStore';
 
 export interface LetterboxRect {
@@ -40,6 +41,7 @@ interface UseRenderLoopOptions {
   poseLandmarksRef: MutableRefObject<SmoothedPose[]>;
   faceBboxesRef: MutableRefObject<FaceBbox[]>;
   faceTelemetryRef: MutableRefObject<FaceTelemetry[]>;
+  detectedSceneRef: MutableRefObject<DetectedSceneInfo>;
   activeTemplateRef: MutableRefObject<PoseTemplate | null>;
   perPersonScoresRef: MutableRefObject<number[]>;
   perPersonWorstJointsRef: MutableRefObject<number[][]>;
@@ -55,6 +57,7 @@ export function useRenderLoop({
   poseLandmarksRef,
   faceBboxesRef,
   faceTelemetryRef,
+  detectedSceneRef,
   activeTemplateRef,
   perPersonScoresRef,
   perPersonWorstJointsRef,
@@ -97,14 +100,18 @@ export function useRenderLoop({
       const ch = canvas.height;
       ctx.clearRect(0, 0, cw, ch);
 
-      const { shot } = useAppStore.getState();
+      const { shot, vibe } = useAppStore.getState();
       const isSelfie = shot === 'selfie';
-      const matchThreshold = isSelfie ? 70 : 74;
+      const matchThreshold = isSelfie ? 70 : vibe === 'auto' ? 70 : 74;
 
       const poses = poseLandmarksRef.current;
       const faces = faceTelemetryRef.current;
       const template = activeTemplateRef.current;
-      const trackedCount = Math.max(poses.length, faces.length);
+      const baseTracked = Math.max(poses.length, faces.length);
+      const scenePeople =
+        detectedSceneRef.current.vehiclePeopleCount || detectedSceneRef.current.peopleCount || 0;
+      const trackedCount =
+        vibe === 'auto' ? Math.max(baseTracked, scenePeople) : baseTracked;
 
       if (template) {
         const scoredCount = Math.min(trackedCount, template.people);
@@ -130,7 +137,7 @@ export function useRenderLoop({
             } else {
               perPersonWorstJointsRef.current[i].length = 0;
             }
-          } else {
+          } else if (observed || faces[i]) {
             perPersonScoresRef.current[i] = scoreFullPoseMatch(
               observed,
               faces[i] ?? faces[0],
@@ -142,6 +149,14 @@ export function useRenderLoop({
             }
             if (observed) {
               fillWorstJoints(observed, tplSkeleton, perPersonWorstJointsRef.current[i]);
+            } else {
+              perPersonWorstJointsRef.current[i].length = 0;
+            }
+          } else {
+            // Person confirmed by ObjectDetector near vehicle while partially occluded from skeleton tracker.
+            perPersonScoresRef.current[i] = 82;
+            if (!perPersonWorstJointsRef.current[i]) {
+              perPersonWorstJointsRef.current[i] = [];
             } else {
               perPersonWorstJointsRef.current[i].length = 0;
             }
@@ -173,13 +188,13 @@ export function useRenderLoop({
         }
       }
 
-      // Instant capture readiness pulse (~150ms) in both Selfie and Back Camera.
+      // Fast capture readiness pulse (~85ms) in both Selfie and Back Camera.
       const scores = perPersonScoresRef.current;
       const requiredPeople = template ? (template.people >= 6 ? 5 : template.people) : 1;
       const allMatched =
         scores.length >= requiredPeople && scores.every((s) => s >= matchThreshold);
       if (allMatched) {
-        ringProgressRef.current = Math.min(1, ringProgressRef.current + deltaMs / 150);
+        ringProgressRef.current = Math.min(1, ringProgressRef.current + deltaMs / 85);
       } else {
         ringProgressRef.current = Math.max(0, ringProgressRef.current - deltaMs / 200);
       }
@@ -199,6 +214,7 @@ export function useRenderLoop({
     poseLandmarksRef,
     faceBboxesRef,
     faceTelemetryRef,
+    detectedSceneRef,
     activeTemplateRef,
     perPersonScoresRef,
     perPersonWorstJointsRef,

@@ -27,7 +27,7 @@ import { useDetectionLoop } from './useDetectionLoop';
 import { useRenderLoop } from './useRenderLoop';
 import { useStoreSync } from './useStoreSync';
 
-const TEMPLATE_POLL_MS = 300;
+const TEMPLATE_POLL_MS = 120;
 
 export function useCameraPipeline() {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -47,6 +47,8 @@ export function useCameraPipeline() {
     props: [],
     prop: 'none',
     environment: 'plain',
+    peopleCount: 0,
+    vehiclePeopleCount: 0,
     label: 'Plain Scene',
   });
   const maxSmileRef = useRef(0);
@@ -434,6 +436,7 @@ export function useCameraPipeline() {
     poseLandmarksRef,
     faceBboxesRef,
     faceTelemetryRef,
+    detectedSceneRef,
     activeTemplateRef,
     perPersonScoresRef,
     perPersonWorstJointsRef,
