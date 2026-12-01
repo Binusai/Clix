@@ -67,7 +67,7 @@ const CUE_TEXT: Record<CueId, string> = {
   aligned: 'Hold that.',
   aligned2: 'Perfect. Hold.',
   capturing: 'Taking the shot.',
-  done: 'Got it.',
+  done: 'Photo captured.',
   rescue: 'Almost there. Relax your shoulders and hold.',
   come_closer: 'Come a little closer.',
   step_back: 'Step back just a touch.',
@@ -168,13 +168,21 @@ class VoiceDirector {
     window.speechSynthesis.cancel();
   }
 
-  speak(cueId: CueId, options?: { bypassGlobalCooldown?: boolean; overrideText?: string }): boolean {
-    if (useAppStore.getState().mode === 'assisted') return false;
+  speak(
+    cueId: CueId,
+    options?: {
+      bypassGlobalCooldown?: boolean;
+      bypassPerCueCooldown?: boolean;
+      allowInAssisted?: boolean;
+      overrideText?: string;
+    },
+  ): boolean {
+    if (useAppStore.getState().mode === 'assisted' && !options?.allowInAssisted) return false;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
 
     const now = performance.now();
     const lastCueTime = this.lastCueSpokenAt.get(cueId) ?? 0;
-    if (now - lastCueTime < PER_CUE_COOLDOWN_MS) return false;
+    if (!options?.bypassPerCueCooldown && now - lastCueTime < PER_CUE_COOLDOWN_MS) return false;
     if (!options?.bypassGlobalCooldown && now - this.lastGlobalSpokenAt < GLOBAL_COOLDOWN_MS) {
       return false;
     }
@@ -196,7 +204,7 @@ class VoiceDirector {
       // Small 40ms gap after cancel() prevents Chrome from silently dropping the new utterance.
       this.pendingTimer = window.setTimeout(() => {
         this.pendingTimer = null;
-        if (useAppStore.getState().mode === 'assisted') return;
+        if (useAppStore.getState().mode === 'assisted' && !options?.allowInAssisted) return;
         const utterance = new SpeechSynthesisUtterance(text);
         const voice = this.pickVoice();
         if (voice) utterance.voice = voice;

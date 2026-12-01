@@ -71,8 +71,10 @@ interface AppState {
   commentary: string | null;
   perPersonStatus: PersonStatus[];
   thumbnailUrl: string | null;
+  previewUrl: string | null;
   multiShotUrls: string[];
   galleryUrls: string[];
+  photoTimestamps: Record<string, number>;
   setMode: (mode: AppMode, isManual?: boolean) => void;
   setShot: (shot: ShotType, isManual?: boolean) => void;
   setFraming: (framing: FramingKind) => void;
@@ -94,8 +96,10 @@ interface AppState {
     commentary: string | null,
   ) => void;
   setThumbnailUrl: (thumbnailUrl: string | null) => void;
+  setPreviewUrl: (previewUrl: string | null) => void;
   setMultiShotUrls: (multiShotUrls: string[]) => void;
   addGalleryUrls: (urls: string[]) => void;
+  addPhotoTimestamps: (urls: string[], capturedAt: number) => void;
   clearAll: () => void;
 }
 
@@ -123,8 +127,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   commentary: null,
   perPersonStatus: [],
   thumbnailUrl: null,
+  previewUrl: null,
   multiShotUrls: [],
   galleryUrls: [],
+  photoTimestamps: {},
   setMode: (mode, isManual = false) => {
     const now = performance.now();
     const prevMode = get().mode;
@@ -177,9 +183,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   setCaptureScorecard: (lastScore, burstReason, commentary) =>
     set({ lastScore, burstReason, commentary }),
   setThumbnailUrl: (thumbnailUrl) => set({ thumbnailUrl }),
+  setPreviewUrl: (previewUrl) => set({ previewUrl }),
   setMultiShotUrls: (multiShotUrls) => set({ multiShotUrls }),
   addGalleryUrls: (urls) =>
     set((s) => ({ galleryUrls: [...urls, ...s.galleryUrls].slice(0, 18) })),
+  addPhotoTimestamps: (urls, capturedAt) =>
+    set((s) => {
+      const next = { ...s.photoTimestamps };
+      for (const url of urls) {
+        next[url] = capturedAt;
+      }
+      // Keep map bounded to active thumbnails / multiShot / gallery URLs
+      const keep = new Set([s.thumbnailUrl, s.previewUrl, ...s.multiShotUrls, ...s.galleryUrls, ...urls]);
+      for (const key of Object.keys(next)) {
+        if (!keep.has(key)) {
+          delete next[key];
+        }
+      }
+      return { photoTimestamps: next };
+    }),
   clearAll: () =>
     set({
       isCapturing: false,
@@ -190,7 +212,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       commentary: null,
       perPersonStatus: [],
       thumbnailUrl: null,
+      previewUrl: null,
       multiShotUrls: [],
       galleryUrls: [],
+      photoTimestamps: {},
     }),
 }));

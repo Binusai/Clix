@@ -220,6 +220,14 @@ export function useStoreSync({
       wasAllMatchedRef.current = allMatchedNow;
 
       const latestStore = useAppStore.getState();
+      if (latestStore.previewUrl) {
+        if (latestStore.statusBanner !== null) {
+          latestStore.setStatusBanner(null);
+        }
+        ringProgressRef.current = 0;
+        return;
+      }
+
       const decision = evaluateDirectorState({
         perPersonStatus: next,
         ringProgress: ringProgressRef.current,

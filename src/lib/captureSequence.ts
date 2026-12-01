@@ -446,14 +446,20 @@ export class CaptureController {
         return;
       }
 
+      const capturedAt = Date.now();
       this.revokeNonGalleryUrls();
-      useAppStore.getState().setThumbnailUrl(shot1);
-      useAppStore.getState().setMultiShotUrls([shot1, shot2, shot3]);
-      useAppStore.getState().addGalleryUrls([shot1]);
+      const nextStore = useAppStore.getState();
+      nextStore.setThumbnailUrl(shot1);
+      nextStore.setMultiShotUrls([shot1, shot2, shot3]);
+      nextStore.addGalleryUrls([shot1]);
+      nextStore.addPhotoTimestamps([shot1, shot2, shot3], capturedAt);
 
-      if (isAuto) {
-        voiceDirector.speak('done', { bypassGlobalCooldown: true });
-      }
+      // Announce capture by voice for both manual shutter and auto-fire.
+      voiceDirector.speak('done', {
+        bypassGlobalCooldown: true,
+        bypassPerCueCooldown: true,
+        allowInAssisted: true,
+      });
 
       const scorecard = computeScorecard({
         shot,
@@ -466,7 +472,11 @@ export class CaptureController {
         maxSmile: sample.maxSmile,
         faceLuminance: faceLum,
       });
-      const reason = sample.allEyesOpen ? 'Instant capture — eyes open' : 'Instant capture';
+      const reason = isAuto
+        ? sample.allEyesOpen
+          ? 'Auto-captured — eyes open'
+          : 'Auto-captured'
+        : 'Photo captured';
       const commentary = pickCommentary(
         scorecard,
         shot === 'selfie' ? 'none' : refs.anchorRef.current,
@@ -479,13 +489,15 @@ export class CaptureController {
 
       this.finishTimer = window.setTimeout(() => {
         this.finishTimer = null;
-        useAppStore.getState().setIsCapturing(false);
-        useAppStore.getState().setCaptureScorecard(scorecard, reason, commentary);
+        const s = useAppStore.getState();
+        s.setIsCapturing(false);
+        s.setPreviewUrl(shot1);
+        s.setCaptureScorecard(scorecard, reason, commentary);
 
         this.scorecardTimer = window.setTimeout(() => {
           this.scorecardTimer = null;
           useAppStore.getState().setCaptureScorecard(null, null, null);
-        }, 2350);
+        }, 3000);
       }, 320);
     } catch {
       useAppStore.getState().setIsCapturing(false);
